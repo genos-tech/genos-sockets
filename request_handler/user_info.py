@@ -6,7 +6,7 @@ from conf.pg_config import PGConf
 from utils.postgres import PostgresConnector
 
 
-class UserInfoAPI:
+class UserInfoOperator:
     def __init__(self):
         self.connector = PostgresConnector()
 
@@ -78,6 +78,6 @@ class UserInfoAPI:
 
 
 if __name__ == "__main__":
-    uia = UserInfoAPI()
+    uia = UserInfoOperator()
     res = uia.get_all_users()
     print(res)

@@ -1,13 +1,15 @@
 import sys
+import logging
 
 sys.path.append("..")
 
 from conf.pg_config import PGConf
 from utils.postgres import PostgresConnector
-from utils.custom_logger import logger
+
+logger = logging.getLogger(__name__)
 
 
-class ChatGroupMessages:
+class ChatGroupMessagesOperator:
     def __init__(self):
         self.connector = PostgresConnector()
 
@@ -21,7 +23,7 @@ class ChatGroupMessages:
         try:
             return int(result[0][0])
         except Exception as e:
-            logger(f"Failed to fetch the number of messages: {e}")
+            logger.error(f"Failed to fetch the number of messages: {e}")
             raise
 
     def insert_message(
@@ -45,14 +47,6 @@ class ChatGroupMessages:
 
 
 if __name__ == "__main__":
-    uia = ChatGroupMessages()
-    # params = {
-    #     "chat_group_id": "test_group_id",
-    #     "sender_id": "test_user",
-    #     "message_body": "hello world",
-    #     "sent_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%s"),
-    # }
-    # uia.insert_message(**params)
-
+    uia = ChatGroupMessagesOperator()
     params = {"chat_group_id": "g5", "start_offset": 3}
     uia.fetch_messages_by_offset(**params)

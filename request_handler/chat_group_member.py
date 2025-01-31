@@ -6,7 +6,7 @@ from conf.pg_config import PGConf
 from utils.postgres import PostgresConnector
 
 
-class ChatGroupMemberAPI:
+class ChatGroupMemberOperator:
     def __init__(self):
         self.connector = PostgresConnector()
 
@@ -108,7 +108,8 @@ class ChatGroupMemberAPI:
 
         sql_query = (
             f"select chat_group_id from {PGConf.tb_chat_group_member.value}"
-            + f" where user_email != '{user_email}'"
+            + " where chat_group_id != (select chat_group_id from"
+            + f" {PGConf.tb_chat_group_member.value} where user_email = '{user_email}')"
         )
         res = self.connector.run_sql(sql_query)
 
@@ -120,6 +121,5 @@ class ChatGroupMemberAPI:
 
 
 if __name__ == "__main__":
-    uia = ChatGroupMemberAPI()
-    # uia.add_user_to_chat_group(chat_group_id="weikiy_test", user_email="kentaro.kamiya@weikiy.tech")
+    uia = ChatGroupMemberOperator()
     uia.fetch_my_chat_groups(user_email="ken.kamiya@weikiy.tech")

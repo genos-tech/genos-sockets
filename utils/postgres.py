@@ -1,9 +1,9 @@
+import logging
 import psycopg2
-import time
-import random
 
 from conf.pg_config import PGConf
-from utils.custom_logger import logger
+
+logger = logging.getLogger(__name__)
 
 
 class PostgresConnector:
@@ -47,7 +47,7 @@ class PostgresConnector:
                 port=self.port,
             )
         except psycopg2.Error as e:
-            logger(f"Error connecting to the database: {e}")
+            logger.error(f"Error connecting to the database: {e}")
             raise
 
     def _get_cursor(self):
@@ -73,12 +73,12 @@ class PostgresConnector:
 
         try:
             with self._get_cursor() as cursor:
-                logger(f"query: {query}")
+                logger.info(f"query: {query}")
                 cursor.execute(query, params)
                 if cursor.description:  # Check if the query returns data
                     return cursor.fetchall()
         except psycopg2.Error as e:
-            logger(f"Error executing query: {e}")
+            logger.error(f"Error executing query: {e}")
             raise
 
     def _commit(self):
@@ -88,7 +88,7 @@ class PostgresConnector:
             try:
                 self.connection.commit()
             except psycopg2.Error as e:
-                logger(f"Error to commit the transaction: {e}")
+                logger.error(f"Error to commit the transaction: {e}")
                 raise
 
     def _close(self):
@@ -101,7 +101,7 @@ class PostgresConnector:
             try:
                 self.connection.close()
             except psycopg2.Error as e:
-                logger(f"Error closing the connection: {e}")
+                logger.error(f"Error closing the connection: {e}")
                 raise
 
     def _query_check(self, sql_query: str) -> str:
@@ -119,7 +119,7 @@ class PostgresConnector:
             if result:
                 return result
         except Exception as e:
-            logger(f"An error occurred: {e}")
+            logger.error(f"An error occurred: {e}")
             raise
         finally:
             self._close()
@@ -141,8 +141,8 @@ if __name__ == "__main__":
         connector._connect()
         result = connector._execute_query("SELECT version();")
         if result:
-            logger(result)
+            logger.info(result)
     except Exception as e:
-        logger(f"An error occurred: {e}")
+        logger.error(f"An error occurred: {e}")
     finally:
         connector._close()

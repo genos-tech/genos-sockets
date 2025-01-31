@@ -6,7 +6,7 @@ from conf.pg_config import PGConf
 from utils.postgres import PostgresConnector
 
 
-class ChatGroupAPI:
+class ChatGroupOperator:
     def __init__(self):
         self.connector = PostgresConnector()
 
@@ -77,6 +77,5 @@ class ChatGroupAPI:
 
 
 if __name__ == "__main__":
-    uia = ChatGroupAPI()
-    uia.create_new_chat_group(chat_group_id="weikiy_test")
-    # uia.delete_chat_group(chat_group_id="weikiy_test")
+    uia = ChatGroupOperator()
+    uia.get_all_chat_groups()
