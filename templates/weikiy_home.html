@@ -1,0 +1,25 @@
+{% extends 'base.html' %} {% block content %}
+<form method="post" class="buttons">
+    <h3>Hello {{ user_email }}</h3>
+
+    <div class="join_group">
+        <input type="text" placeholder="Group Id" name="joining_group_id" value="{{joining_group_id}}" />
+        <button type="submit" name="join_group">Join a group</button>
+    </div>
+
+    <div class="create_group">
+        <button type="submit" name="create_chat_group" class="create-btn">Create Group</button>
+    </div>
+
+    {% if message %}
+    <ul>
+        <li>{{message}}</li>
+    </ul>
+    {% endif %}
+
+    <h4>My Chat Groups</h4>
+    {% for chat_group in my_chat_groups %}
+    <li>GROUP ID: {{ chat_group.group_id }} ({{ chat_group.member }})</li>
+    {% endfor %}
+</form>
+{% endblock %}
