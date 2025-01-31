@@ -2,7 +2,7 @@ import enum
 
 
 class PGConf(enum.Enum):
-    host = "localhost"
+    host = "172.30.30.3"
     database = "chat_app"
     user = "postgres"
     password = "postgres"
