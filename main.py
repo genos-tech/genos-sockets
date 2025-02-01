@@ -38,11 +38,10 @@ def make_session_permanent():
     session.permanent = True
 
 
-@app.route("/api/v1/user/login", methods=["POST"])
+@app.route("/api/v1/user/login", methods=["GET"])
 def api_login():
-    data = request.get_json()
-    user_email = data.get("email")
-    user_password = data.get("password")
+    user_email = request.args.get("email")
+    user_password = request.args.get("password")
 
     logger.info("Logging in ...")
     logger.info(f"user_email: {user_email}")
@@ -113,13 +112,12 @@ def api_register():
             return jsonify({"message": error_msg}), 401
 
 
-@app.route("/api/v1/chatGroup/messageHistory", methods=["POST"])
+@app.route("/api/v1/chatGroup/messageHistory", methods=["GET"])
 def messageHistory():
     logger.info("Fetching message history...")
 
-    data = request.get_json()
-    cg_id = data.get("cg_id")
-    start_offset = data.get("start_offset")
+    cg_id = request.args.get("cg_id")
+    start_offset = request.args.get("start_offset")
 
     logger.info(f"cg_id: {cg_id}")
     logger.info(f"start_offset: {start_offset}")
