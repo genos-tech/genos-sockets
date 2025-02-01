@@ -38,7 +38,7 @@ def make_session_permanent():
     session.permanent = True
 
 
-@app.route("/api/login", methods=["POST"])
+@app.route("/api/v1/user/login", methods=["POST"])
 def api_login():
     data = request.get_json()
     user_email = data.get("email")
@@ -68,7 +68,7 @@ def api_login():
         return jsonify({"message": error_msg}), 401
 
 
-@app.route("/api/register", methods=["POST"])
+@app.route("/api/v1/user/register", methods=["POST"])
 def api_register():
     data = request.get_json()
     user_name = data.get("name")
@@ -113,7 +113,7 @@ def api_register():
             return jsonify({"message": error_msg}), 401
 
 
-@app.route("/api/messageHistory", methods=["POST"])
+@app.route("/api/v1/chatGroup/messageHistory", methods=["POST"])
 def messageHistory():
     logger.info("Fetching message history...")
 
@@ -141,13 +141,13 @@ def messageHistory():
     return jsonify(message_history), 200
 
 
-@app.route("/api/users", methods=["GET"])
+@app.route("/api/v1/user/listAllUsers", methods=["GET"])
 def api_users():
     logger.info("Extracting all users")
     return jsonify(USER_INFO_OP.get_all_users()), 200
 
 
-@app.route("/api/myChatGroups", methods=["GET"])
+@app.route("/api/v1/chatGroup/myGroups", methods=["GET"])
 def api_myChatGroups():
     logger.info("Extracting all chat groups")
     user_email = request.args.get("user_email")
@@ -155,7 +155,7 @@ def api_myChatGroups():
     return jsonify(CHAT_GROUP_MEMBER_OP.fetch_my_chat_groups(user_email)), 200
 
 
-@app.route("/api/otherChatGroups", methods=["GET"])
+@app.route("/api/v1/chatGroup/otherGroups", methods=["GET"])
 def api_otherChatGroups():
     logger.info("Extracting other chat groups the user don't join yet")
     user_email = request.args.get("user_email")
@@ -163,7 +163,7 @@ def api_otherChatGroups():
     return jsonify(CHAT_GROUP_MEMBER_OP.fetch_other_chat_groups(user_email)), 200
 
 
-@app.route("/api/createChatGroup", methods=["POST"])
+@app.route("/api/v1/chatGroup/create", methods=["POST"])
 def api_createChatGroup():
     logger.info("Creating a chat group...")
 
