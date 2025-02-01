@@ -46,8 +46,7 @@ def api_login():
     logger.info("Logging in ...")
     logger.info(f"user_email: {user_email}")
 
-    # Check if the user is in the DB
-    # NOTE: Should we verify here or move to module side?
+    # TODO: Must verify use using the JWT token here.
     res, error_msg = USER_INFO_OP.authorize_user(
         user_email=user_email, user_password=user_password
     )
@@ -102,7 +101,7 @@ def api_register():
             )
 
             if res:
-                return jsonify({"message": msg}), 200
+                return jsonify({"name": user_name, "email": user_email, "message": msg}), 200
             else:
                 logger.error(error_msg)
                 return jsonify({"message": error_msg}), 401
@@ -110,6 +109,12 @@ def api_register():
         else:
             logger.error(error_msg)
             return jsonify({"message": error_msg}), 401
+
+@app.route("/api/v1/user/listAllUsers", methods=["GET"])
+def api_users():
+    logger.info("Extracting all users")
+    return jsonify(USER_INFO_OP.get_all_users()), 200
+
 
 
 @app.route("/api/v1/chatGroup/messageHistory", methods=["GET"])
@@ -137,12 +142,6 @@ def messageHistory():
             )
 
     return jsonify(message_history), 200
-
-
-@app.route("/api/v1/user/listAllUsers", methods=["GET"])
-def api_users():
-    logger.info("Extracting all users")
-    return jsonify(USER_INFO_OP.get_all_users()), 200
 
 
 @app.route("/api/v1/chatGroup/myGroups", methods=["GET"])
