@@ -1,0 +1,294 @@
+openapi: 3.0.3
+info:
+  title: Swagger Petstore - OpenAPI 3.0
+  description: |-
+    This is a sample Pet Store Server based on the OpenAPI 3.0 specification.  You can find out more about
+    Swagger at [https://swagger.io](https://swagger.io). In the third iteration of the pet store, we've switched to the design first approach!
+    You can now help us improve the API whether it's by making changes to the definition itself or to the code.
+    That way, with time, we can improve the API in general, and expose some of the new features in OAS3.
+
+    _If you're looking for the Swagger 2.0/OAS 2.0 version of Petstore, then click [here](https://editor.swagger.io/?url=https://petstore.swagger.io/v2/swagger.yaml). Alternatively, you can load via the `Edit > Load Petstore OAS 2.0` menu option!_
+    
+    Some useful links:
+    - [The Pet Store repository](https://github.com/swagger-api/swagger-petstore)
+    - [The source API definition for the Pet Store](https://github.com/swagger-api/swagger-petstore/blob/master/src/main/resources/openapi.yaml)
+  termsOfService: http://swagger.io/terms/
+  contact:
+    email: apiteam@swagger.io
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  version: 1.0.11
+externalDocs:
+  description: Find out more about Swagger
+  url: http://swagger.io
+servers:
+  - url: http://192.168.10.14/api/v1
+tags:
+  - name: user
+    description: About all user
+  - name: chatGroup
+    description: Mnaging chat group
+paths:
+  /user/register:
+    post:
+      tags:
+        - user
+      summary: Create user
+      description: This can only be done by the logged in user.
+      operationId: createUser
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegister'
+      responses:
+        '200':
+          description: Completed user registration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResUserRegister'
+        '401':
+          description: Failed user registration
+          content:
+            application/json:
+              schema:
+                properties:
+                  message:
+                    type: string
+                    example: Error details
+  /user/login:
+    get:
+      tags:
+        - user
+      summary: Logs user into the system
+      description: ''
+      operationId: loginUser
+      parameters:
+        - name: email
+          in: query
+          description: The user email for login
+          required: true
+          schema:
+            type: string
+        - name: password
+          in: query
+          description: The password for login in clear text
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserLogin'
+        '401':
+          description: Invalid email/password supplied
+  /user/listAllUsers:
+    get:
+      tags:
+        - user
+      summary: Get all user name and email (Must delete this API)
+      description: ''
+      operationId: listAllUsers
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResListAllUsers'
+  /chatGroup/messageHistory:
+    get:
+      tags:
+        - chatGroup
+      description: 'Fetching message history for a chat group'
+      operationId: messageHistory
+      parameters:
+        - name: cg_id
+          in: query
+          description: Chat Group ID
+          required: true
+          schema:
+            type: string
+        - name: start_offset
+          in: query
+          description: Offset for from which message to fetch
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResMessageHistory'
+  /chatGroup/create:
+    post:
+      tags:
+        - chatGroup
+      description: 'Create a new chat group'
+      operationId: myGroups
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatGroupCreate'
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResChatGroupCreate'
+        '401':
+          description: failed operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResChatGroupCreate'
+  /chatGroup/myGroups:
+    get:
+      tags:
+        - chatGroup
+      description: 'Fetching my joining chat groups'
+      operationId: myGroups
+      parameters:
+        - name: user_email
+          in: query
+          description: my email
+          required: true
+          schema:
+            type: string
+            example: asd@asd.com
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResMyGroups'
+  /chatGroup/otherGroups:
+    get:
+      tags:
+        - chatGroup
+      description: 'Fetching my joining chat groups'
+      operationId: otherGroups
+      parameters:
+        - name: user_email
+          in: query
+          description: my email
+          required: true
+          schema:
+            type: string
+            example: asd@asd.com
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResOtherGroups'
+components:
+  schemas:
+    UserLogin:
+      type: object
+      properties:
+        name:
+          type: string
+          example: theUser
+        token:
+          type: string
+          example: JWT_TOKEN_STRING
+    UserRegister:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Registered user name
+        email:
+          type: string
+          example: Registered user email
+        password:
+          type: string
+          example: Your password
+    ResUserRegister:
+      type: object
+      properties:
+        name:
+          type: string
+          example: theUser
+        email:
+          type: string
+          example: asd@asd.com
+        message:
+          type: string
+          example: Response message
+    ResListAllUsers:
+      type: array
+      description: list of user info
+      items:
+        type: object
+        properties:
+          user_name:
+            type: string
+            example: sendUser
+          user_email:
+            type: string
+            example: asd@asd.com
+    ResMessageHistory:
+      type: array
+      description: list of messages in a chat group
+      items:
+        type: object
+        properties:
+          sender:
+            type: string
+            example: sendUser
+          message:
+            type: string
+            example: Message
+          sent_at:
+            type: string
+            example: "2025-02-01 17:07:59.000000"
+    ResMyGroups:
+      type: array
+      description: list of group ids of a user
+      items:
+        type: object
+        properties:
+          chat_group_id:
+            type: string
+            example: chat group id
+    ResOtherGroups:
+      type: array
+      description: list of group ids that a user doesn't join
+      items:
+        type: object
+        properties:
+          chat_group_id:
+            type: string
+            example: chat group id
+    ChatGroupCreate:
+      description: list of group ids that a user doesn't join
+      properties:
+        user_email:
+          type: string
+          example: asd@asd.com
+        chat_group_id:
+          type: string
+          example: chat group id
+    ResChatGroupCreate:
+      type: array
+      description: response message
+      items:
+        type: object
+        properties:
+          message:
+            type: string
+            example: response message
+            
