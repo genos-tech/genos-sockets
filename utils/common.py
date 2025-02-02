@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 def get_utc_now_millisec_str():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%s")
 
+def get_utc_now_str():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 def get_ts_without_msec(ts_str):
     return ts_str.split(".")[0]

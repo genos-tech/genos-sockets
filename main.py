@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from flask import Flask, request, session, jsonify
 from flask_socketio import join_room, leave_room, send, SocketIO
@@ -6,6 +7,7 @@ from flask_jwt_extended import create_access_token, JWTManager
 from request_handler import user_info, chat_group, chat_group_member, chat_group_messages
 
 from utils.common import (
+    get_utc_now_str,
     get_utc_now_millisec_str,
     get_ts_without_date_and_seconds,
 )
@@ -214,7 +216,7 @@ def message(data):
     sent_at = get_utc_now_millisec_str()
 
     if message_body not in [f"{user_name} has joined", f"{user_name} has left"]:
-        CHAT_GROUP_MESSAGES_OP.insert_message(
+        message_id = CHAT_GROUP_MESSAGES_OP.insert_message(
             chat_group_id=cg_id,
             sender_id=user_email,
             sender_name=user_name,
@@ -222,16 +224,20 @@ def message(data):
             sent_at=sent_at,
         )
 
-    logger.info("Broadcasting the message to everyone...")
+        logger.info("Broadcasting the message to everyone...")
 
-    content = {
-        "sender": user_name,
-        "message": message_body,
-        "sent_at": get_ts_without_date_and_seconds(sent_at),
-    }
-    send(content, to=cg_id)
+        content = {
+            "id": str(message_id),
+            "sender": user_name,
+            "message": message_body,
+            "content": message_body,
+            "timestamp": get_utc_now_str(),
+            "unread": True,
+            "sent_at": get_ts_without_date_and_seconds(sent_at),
+        }
+        send(content, to=cg_id)
 
-    logger.info(f"{user_name} said: {message_body} (sent to {cg_id})")
+        logger.info(f"{user_name} said: {message_body} (sent to {cg_id})")
 
 
 @socketio.on("join")
@@ -261,8 +267,12 @@ def handle_join(data):
         logger.error(error_msg)
 
     content = {
+        "id": "100000",
         "sender": user_name,
         "message": f"{user_name} has joined",
+        "content": f"{user_name} has joined",
+        "timestamp": get_utc_now_str(),
+        "unread": True,
         "sent_at": get_ts_without_date_and_seconds(sent_at),
     }
 
@@ -292,7 +302,7 @@ def handle_leave(data):
         "sent_at": get_ts_without_date_and_seconds(sent_at),
     }
 
-    send(content, to=leaving_cg_id)
+    # send(content, to=leaving_cg_id)
 
     logger.info(str(content))
 
@@ -311,6 +321,8 @@ def connect():
     logger.info(f"initial_cg_id: {initial_cg_id}")
     logger.info(f"user_name: {user_name}")
     logger.info(f"user_email: {user_email}")
+    
+    join_room(initial_cg_id)
 
 
 @socketio.on("disconnect")
@@ -320,14 +332,14 @@ def disconnect(auth):
     user_email = request.args.get("user_email")
     user_name = request.args.get("user_name")
 
-    send(
-        {
-            "sender": user_name,
-            "message": f"{user_email} has left the group `{current_cg_id}` (Disconnected)",
-            "sent_at": get_ts_without_date_and_seconds(get_utc_now_millisec_str()),
-        },
-        to=current_cg_id,
-    )
+    # send(
+    #     {
+    #         "sender": user_name,
+    #         "message": f"{user_email} has left the group `{current_cg_id}` (Disconnected)",
+    #         "sent_at": get_ts_without_date_and_seconds(get_utc_now_millisec_str()),
+    #     },
+    #     to=current_cg_id,
+    # )
 
     leave_room(current_cg_id)
 
