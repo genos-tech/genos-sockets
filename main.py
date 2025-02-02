@@ -38,10 +38,11 @@ def make_session_permanent():
     session.permanent = True
 
 
-@app.route("/api/v1/user/login", methods=["GET"])
+@app.route("/api/v1/user/login", methods=["POST"])
 def api_login():
-    user_email = request.args.get("email")
-    user_password = request.args.get("password")
+    data = request.get_json()
+    user_email = data.get("email")
+    user_password = data.get("password")
 
     logger.info("Logging in ...")
     logger.info(f"user_email: {user_email}")
