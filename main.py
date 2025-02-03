@@ -113,11 +113,11 @@ def api_register():
             logger.error(error_msg)
             return jsonify({"message": error_msg}), 401
 
+
 @app.route("/api/v1/user/listAllUsers", methods=["GET"])
 def api_users():
     logger.info("Extracting all users")
     return jsonify(USER_INFO_OP.get_all_users()), 200
-
 
 
 @app.route("/api/v1/chatGroup/messageHistory", methods=["GET"])
@@ -228,7 +228,12 @@ def message(data):
 
         content = {
             "id": str(message_id),
-            "sender": user_name,
+            "sender": {
+                "name": user_name,
+                "username": user_email,
+                "avatar": "/path/to/user/image.jpg",
+                "online": True,
+            },
             "message": message_body,
             "content": message_body,
             "timestamp": get_utc_now_str(),
@@ -321,7 +326,7 @@ def connect():
     logger.info(f"initial_cg_id: {initial_cg_id}")
     logger.info(f"user_name: {user_name}")
     logger.info(f"user_email: {user_email}")
-    
+
     join_room(initial_cg_id)
 
 
