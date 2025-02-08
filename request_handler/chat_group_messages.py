@@ -36,6 +36,8 @@ class ChatGroupMessagesOperator:
             + f" values ('{chat_group_id}', '{sender_id}', '{sender_name}', '{message_id}', '{_message_body}', '{sent_at}', current_timestamp);"
         )
         self.connector.run_sql(sql_query, do_commit=True)
+        
+        return message_id
 
     def fetch_messages_by_offset(self, chat_group_id: str, start_offset: int):
         sql_query = (
