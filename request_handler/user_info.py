@@ -61,7 +61,9 @@ class UserInfoOperator:
 
         if res:
             for r in res:
-                all_users.append({"user_name": r[0], "user_email": r[1]})
+                all_users.append(
+                    {"user_name": r[0], "user_email": r[1], "avatar_img_path": f"/path/to/{r[1]}"}
+                )
 
         return all_users
 

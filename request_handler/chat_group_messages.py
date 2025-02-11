@@ -16,8 +16,11 @@ class ChatGroupMessagesOperator:
     def _char_check(self, string):
         return string.replace("'", "''")
 
-    def _get_num_of_messages(self, chat_group_id):
-        sql_query = f"select count(*) from {PGConf.tb_chat_group_messages.value} where chat_group_id = '{chat_group_id}';"
+    def _get_num_of_messages(self, chat_group_email):
+        sql_query = (
+            f"select count(*) from {PGConf.tb_chat_group_messages.value}"
+            + f" where chat_group_email = '{chat_group_email}';"
+        )
         result = self.connector.run_sql(sql_query)
 
         try:
@@ -27,28 +30,51 @@ class ChatGroupMessagesOperator:
             raise
 
     def insert_message(
-        self, chat_group_id: str, sender_id: str, sender_name: str, message_body: str, sent_at: str
+        self,
+        chat_group_email: str,
+        sender_email: str,
+        sender_name: str,
+        message_body: str,
+        sent_at: str,
     ):
         _message_body = self._char_check(message_body)
-        message_id = self._get_num_of_messages(chat_group_id) + 1
+        message_id = self._get_num_of_messages(chat_group_email) + 1
         sql_query = (
-            f"insert into {PGConf.tb_chat_group_messages.value} (chat_group_id, sender_id, sender_name, message_id, message_body, sent_at, ingested_at)"
-            + f" values ('{chat_group_id}', '{sender_id}', '{sender_name}', '{message_id}', '{_message_body}', '{sent_at}', current_timestamp);"
+            f"insert into {PGConf.tb_chat_group_messages.value} (chat_group_email, sender_email, sender_name, message_id, message_body, sent_at, ingested_at)"
+            + f" values ('{chat_group_email}', '{sender_email}', '{sender_name}', '{message_id}', '{_message_body}', '{sent_at}', current_timestamp);"
         )
         self.connector.run_sql(sql_query, do_commit=True)
-        
+
         return message_id
 
-    def fetch_messages_by_offset(self, chat_group_id: str, start_offset: int):
+    def fetch_messages_by_offset(self, user_email: str, start_offset: int):
         sql_query = (
-            f"select message_id, sender_name, message_body, sent_at from {PGConf.tb_chat_group_messages.value}"
-            + f" where chat_group_id = '{chat_group_id}' and message_id >= {start_offset} order by message_id"
+            f"""select 
+    A.chat_group_email,
+    B.chat_group_name,
+    B.is_dm,
+    A.message_id,
+    A.message_body as content,
+    A.sender_email as user_email,
+    A.sender_name as user_name,
+    A.sent_at as ts_sent
+from CHAT_GROUP_MESSAGES as A
+left join CHAT_GROUP as B
+    on A.chat_group_email = B.chat_group_email
+where A.chat_group_email in (
+    select chat_group_email from CHAT_GROUP_MEMBER where user_email = '{user_email}'
+    )
+order by 
+    chat_group_email, message_id
+"""
         )
         res = self.connector.run_sql(sql_query)
         return res
 
 
 if __name__ == "__main__":
+    from pprint import pprint
     uia = ChatGroupMessagesOperator()
-    params = {"chat_group_id": "g5", "start_offset": 3}
-    uia.fetch_messages_by_offset(**params)
+    params = {"user_name": "kentaro.kamiya.0425@gmail.com", "start_offset": 3}
+    res = uia.fetch_messages_by_offset(**params)
+    pprint(res)
