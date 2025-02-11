@@ -6,5 +6,5 @@ create table CHAT_GROUP_MESSAGES (
     message_body text,
     sent_at timestamp,
     ingested_at timestamp,
-    PRIMARY KEY(chat_group_email, sent_at)
+    PRIMARY KEY(chat_group_email, message_id)
 );

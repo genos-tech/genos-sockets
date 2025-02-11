@@ -149,7 +149,7 @@ def api_search_list():
 
 @app.route("/api/v1/chatGroup/messageHistory", methods=["GET"])
 def messageHistory():
-    logger.info("============== etching message history ==============")
+    logger.info("============== Fetching message history ==============")
 
     user_email = request.args.get("user_email")
     start_offset = request.args.get("start_offset")
@@ -186,7 +186,9 @@ def messageHistory():
 
             if raw_message[0] in message_history_dict:
                 message_history_dict[raw_message[0]]["messages"].append(new_message)
-                message_history_dict[raw_message[0]]["ts_last_message"] = ts_last_message_dict[raw_message[0]]
+                message_history_dict[raw_message[0]]["ts_last_message"] = ts_last_message_dict[
+                    raw_message[0]
+                ]
             else:
                 message_history_dict[raw_message[0]] = {
                     "chat_group_email": raw_message[0],
@@ -221,7 +223,7 @@ def api_otherChatGroups():
 
 @app.route("/api/v1/chatGroup/create", methods=["POST"])
 def api_createChatGroup():
-    logger.info("Creating a chat group...")
+    logger.info("================ Create New Chat Group ================")
 
     data = request.get_json()
     user_email = data.get("user_email")
@@ -268,6 +270,11 @@ def api_createChatGroup():
         return jsonify({"message": error_msg}), 401
 
 
+def acknowledge(response):
+    # This function will run when the client sends an acknowledgment
+    print("Acknowledgment from client:", response)
+
+
 @socketio.on("message")
 def message(data):
     logger.info("================ Receive Message ================")
@@ -277,6 +284,7 @@ def message(data):
     message_body = data["message"]
     dest_cg_name = data["dest_cg_name"]
     dest_cg_email = data["dest_cg_email"]
+    is_dm = data["is_dm"]
 
     logger.info("Received message from client via socket")
     logger.info(f"Sender name: {sender_user_name}")
@@ -288,33 +296,33 @@ def message(data):
 
     sent_at = get_jst_now_millisec_str()
 
-    if message_body not in [f"{sender_user_name} has joined", f"{sender_user_name} has left"]:
-        message_id = CHAT_GROUP_MESSAGES_OP.insert_message(
-            chat_group_email=dest_cg_email,
-            sender_email=sender_user_email,
-            sender_name=sender_user_name,
-            message_body=message_body,
-            sent_at=sent_at,
-        )
+    message_id = CHAT_GROUP_MESSAGES_OP.insert_message(
+        chat_group_email=dest_cg_email,
+        sender_email=sender_user_email,
+        sender_name=sender_user_name,
+        message_body=message_body,
+        is_dm=is_dm,
+        sent_at=sent_at,
+    )
 
-        logger.info("Broadcasting the following message to everyone")
+    logger.info("Broadcasting the following message to everyone")
 
-        content = {
-            "message_id": str(message_id),
-            "chat_group_name": dest_cg_name,
-            "chat_group_email": dest_cg_email,
-            "is_dm": CHAT_GROUP_OP.check_is_dm_chat_group(dest_cg_email),
-            "content": message_body,
-            "sender": {
-                "user_name": sender_user_name,
-                "user_email": sender_user_email,
-                "avatar_img_path": "/path/to/user/image.jpg",
-                "online": True,
-            },
-            "ts_sent": extract_ts_without_msec(sent_at),
-        }
-        send(content, to=dest_cg_email)
-        logger.info(content)
+    content = {
+        "message_id": str(message_id),
+        "chat_group_name": dest_cg_name,
+        "chat_group_email": dest_cg_email,
+        "is_dm": CHAT_GROUP_OP.check_is_dm_chat_group(dest_cg_email),
+        "content": message_body,
+        "sender": {
+            "user_name": sender_user_name,
+            "user_email": sender_user_email,
+            "avatar_img_path": "/path/to/user/image.jpg",
+            "online": True,
+        },
+        "ts_sent": extract_ts_without_msec(sent_at),
+    }
+    send(content, to=dest_cg_email, callback=acknowledge)
+    logger.info(content)
 
     logger.info("=================================================")
 
@@ -323,7 +331,6 @@ def message(data):
 def handle_join(data):
     logger.info("============== Joining Chat Group ==============")
 
-    print(data)
     joining_cg_email = data["joining_cg_email"]
     user_email = data["user_email"]
     user_name = USER_INFO_OP.get_user_name_from_email(user_email)
@@ -413,8 +420,9 @@ def connect():
         else:
             logger.info(error_msg)
 
-        logger.info(f"join_room: {user_email}")
-        join_room(user_email)
+        my_chat_groups = CHAT_GROUP_MEMBER_OP.fetch_my_chat_groups(user_email)
+        for g in my_chat_groups:
+            join_room(g)
 
     logger.info("=================================================")
 

@@ -92,14 +92,14 @@ class ChatGroupMemberOperator:
         my_chat_groups = []
 
         sql_query = (
-            f"select chat_group_email, user_email from {PGConf.tb_chat_group_member.value}"
+            f"select chat_group_email from {PGConf.tb_chat_group_member.value}"
             + f" where user_email = '{user_email}'"
         )
         res = self.connector.run_sql(sql_query)
 
         if res:
             for r in res:
-                my_chat_groups.append({"chat_group_email": r[0]})
+                my_chat_groups.append(r[0])
 
         return my_chat_groups
 
