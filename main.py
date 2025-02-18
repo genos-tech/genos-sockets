@@ -194,18 +194,18 @@ def DMMessageHistory():
 
     user_email = request.args.get("user_email")
     dm_email = request.args.get("dm_email")
-
+    
     logger.info(f"user_email: {user_email}")
-    logger.info("dm_email:", dm_email)
+    logger.info(f"dm_email: {dm_email}")
 
-    if dm_email:
-        logger.info("Load specific GM message history")
+    if dm_email == "all":
+        logger.info("Load my all DM message history")
+        raw_messages, msg = DIRECT_MESSAGE_MESSAGES_OP.fetch_dm_messages(user_email=user_email)
+    else:
+        logger.info("Load specific DM message history")
         raw_messages, msg = DIRECT_MESSAGE_MESSAGES_OP.fetch_specific_dm_messages(
             user_email=user_email, dm_email=dm_email
         )
-    else:
-        logger.info("Load my all GM message history")
-        raw_messages, msg = DIRECT_MESSAGE_MESSAGES_OP.fetch_dm_messages(user_email=user_email)
 
     message_history_dict = {}
     ts_last_message_dict = {}
@@ -276,15 +276,15 @@ def GMMessageHistory():
     logger.info(f"user_email: {user_email}")
     logger.info(f"gm_email: {gm_email}")
 
-    if gm_email:
-        logger.info("Load specific GM message history")
-        raw_messages, msg = CHAT_GROUP_MESSAGES_OP.fetch_my_specific_chat_group_messages(
-            chat_group_email=gm_email
-        )
-    else:
+    if gm_email == "all":
         logger.info("Load my all GM message history")
         raw_messages, msg = CHAT_GROUP_MESSAGES_OP.fetch_my_chat_group_messages(
             user_email=user_email
+        )
+    else:
+        logger.info("Load specific GM message history")
+        raw_messages, msg = CHAT_GROUP_MESSAGES_OP.fetch_my_specific_chat_group_messages(
+            chat_group_email=gm_email
         )
 
     message_history_dict = {}
