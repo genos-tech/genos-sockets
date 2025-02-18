@@ -1,9 +1,10 @@
-import logging
 import psycopg2
 
 from conf.pg_config import PGConf
 
-logger = logging.getLogger(__name__)
+from logging import getLogger
+
+logger = getLogger("my_logger").getChild("postgres")
 
 
 class PostgresConnector:
@@ -71,9 +72,10 @@ class PostgresConnector:
         :raises psycopg2.Error: If query execution fails
         """
 
+        logger.debug(query)
+
         try:
             with self._get_cursor() as cursor:
-                logger.info(f"query: {query}")
                 cursor.execute(query, params)
                 if cursor.description:  # Check if the query returns data
                     return cursor.fetchall()
@@ -120,7 +122,6 @@ class PostgresConnector:
                 return result
         except Exception as e:
             logger.error(f"An error occurred: {e}")
-            raise
         finally:
             self._close()
 

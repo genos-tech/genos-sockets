@@ -34,3 +34,7 @@ def _randomname(n):
 
 def generate_chat_group_email(chat_group_name):
     return f"{chat_group_name}-{_randomname(10)}@weikiy.tech"
+
+
+def clean_string(string):
+    return string.replace("'", "''")
