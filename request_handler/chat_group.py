@@ -93,7 +93,7 @@ class ChatGroupOperator:
 
             if res:
                 for r in res:
-                    chat_groups.append({"chatGroupEmail": r[0], "chatGroupName": r[1]})
+                    chat_groups.append({"chatEmail": r[0], "chatName": r[1]})
             else:
                 logger.warning("No chat group exists")
 
@@ -122,8 +122,8 @@ if __name__ == "__main__":
     print(res)
 
     # params = {
-    #     "chatGroupEmail": "weikiy-group-2@weikiy.tech1",
-    #     "chatGroupName": "weikiy-group-2",
+    #     "chatEmail": "weikiy-group-2@weikiy.tech1",
+    #     "chatName": "weikiy-group-2",
     #     "owner_email": "hello.weikiy@weikiy.tech1",
     #     "created_at": get_jst_now_millisec_str(),
     # }

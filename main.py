@@ -179,13 +179,13 @@ def api_search_list():
         for u in USER_INFO_OP.get_all_users()[0]
     ]
     groups = [
-        {"type": "Group", "name": g["chatGroupName"], "email": g["chatGroupEmail"]}
+        {"type": "Group", "name": g["chatName"], "email": g["chatEmail"]}
         for g in CHAT_GROUP_OP.get_all_chat_groups()[0]
     ]
 
     search_list = users + groups
 
-    return jsonify({"message": "all users list", "search_list": search_list}), 200
+    return jsonify({"message": "all users list", "searchList": search_list}), 200
 
 
 @app.route("/api/v1/message/DMHistory", methods=["GET"])
@@ -193,7 +193,7 @@ def DMMessageHistory():
     logger.info("============== Fetching DM message history ==============")
 
     user_email = request.args.get("userEmail")
-    dm_email = request.args.get("dm_email")
+    dm_email = request.args.get("dmEmail")
 
     logger.info(f"user_email: {user_email}")
     logger.info(f"dm_email: {dm_email}")
@@ -208,6 +208,7 @@ def DMMessageHistory():
         )
 
     message_history_dict = {}
+    last_message_dict = {}
     ts_last_message_dict = {}
     if raw_messages:
         for raw_message in raw_messages:
@@ -228,35 +229,42 @@ def DMMessageHistory():
                 chat_group_email = sender_email
                 chat_group_name = sender_name
 
-            if chat_group_email in ts_last_message_dict:
-                prev_ts_last_message = ts_last_message_dict[chat_group_email]
-                ts_last_message_dict[chat_group_email] = max(ts_sent, prev_ts_last_message)
-            else:
-                ts_last_message_dict[chat_group_email] = ts_sent
-
             new_message = {
-                "messageIdWithPartnerEmail": f"{chat_group_email}-{message_id}",
-                "partnerEmail": chat_group_email,
+                "messageIdWithChatEmail": f"{chat_group_email}-{message_id}",
+                "messageId": message_id,
+                "chatEmail": chat_group_email,
                 "content": content,
                 "sender": {
-                    "userEmail": sender_email,
                     "userName": sender_name,
+                    "userEmail": sender_email,
                     "avatarImgPath": f"/path/to/user/{chat_group_email}.jpg",
                 },
                 "tsSent": ts_sent,
             }
 
+            if chat_group_email in ts_last_message_dict:
+                prev_ts_last_message = ts_last_message_dict[chat_group_email]
+                if ts_sent > prev_ts_last_message:
+                    last_message_dict[chat_group_email] = new_message
+                    ts_last_message_dict[chat_group_email] = ts_sent
+            else:
+                last_message_dict[chat_group_email] = new_message
+                ts_last_message_dict[chat_group_email] = ts_sent
+
             if chat_group_email in message_history_dict:
                 message_history_dict[chat_group_email]["messages"].append(new_message)
+                message_history_dict[chat_group_email]["latestMessage"] = last_message_dict[
+                    chat_group_email
+                ]
                 message_history_dict[chat_group_email]["TSLastMessage"] = ts_last_message_dict[
                     chat_group_email
                 ]
             else:
                 message_history_dict[chat_group_email] = {
-                    "chatGroupEmail": chat_group_email,
-                    "chatGroupName": chat_group_name,
-                    "isDm": True,
+                    "chatName": chat_group_name,
+                    "chatEmail": chat_group_email,
                     "messages": [new_message],
+                    "latestMessage": last_message_dict[chat_group_email],
                     "TSLastMessage": ts_last_message_dict[chat_group_email],
                 }
 
@@ -272,7 +280,7 @@ def GMMessageHistory():
     logger.info("============== Fetching GM message history ==============")
 
     user_email = request.args.get("userEmail")
-    gm_email = request.args.get("gm_email")
+    gm_email = request.args.get("gmEmail")
 
     logger.info(f"user_email: {user_email}")
     logger.info(f"gm_email: {gm_email}")
@@ -289,6 +297,7 @@ def GMMessageHistory():
         )
 
     message_history_dict = {}
+    last_message_dict = {}
     ts_last_message_dict = {}
     if raw_messages:
         for raw_message in raw_messages:
@@ -301,34 +310,42 @@ def GMMessageHistory():
             sender_name = str(raw_message[5])
             ts_sent = str(raw_message[6])
 
-            if chat_group_email in ts_last_message_dict:
-                prev_ts_last_message = ts_last_message_dict[chat_group_email]
-                ts_last_message_dict[chat_group_email] = max(ts_sent, prev_ts_last_message)
-            else:
-                ts_last_message_dict[chat_group_email] = ts_sent
-
             new_message = {
-                "message_id": message_id,
+                "messageIdWithChatEmail": f"{chat_group_email}-{message_id}",
+                "messageId": message_id,
+                "chatEmail": chat_group_email,
                 "content": content,
                 "sender": {
-                    "userEmail": sender_email,
                     "userName": sender_name,
+                    "userEmail": sender_email,
                     "avatar_img_path": f"/path/to/user/{chat_group_email}.jpg",
                 },
                 "tsSent": ts_sent,
             }
 
+            if chat_group_email in ts_last_message_dict:
+                prev_ts_last_message = ts_last_message_dict[chat_group_email]
+                if ts_sent > prev_ts_last_message:
+                    last_message_dict[chat_group_email] = new_message
+                    ts_last_message_dict[chat_group_email] = ts_sent
+            else:
+                last_message_dict[chat_group_email] = new_message
+                ts_last_message_dict[chat_group_email] = ts_sent
+
             if chat_group_email in message_history_dict:
                 message_history_dict[chat_group_email]["messages"].append(new_message)
+                message_history_dict[chat_group_email]["latestMessage"] = last_message_dict[
+                    chat_group_email
+                ]
                 message_history_dict[chat_group_email]["TSLastMessage"] = ts_last_message_dict[
                     chat_group_email
                 ]
             else:
                 message_history_dict[chat_group_email] = {
-                    "chatGroupEmail": chat_group_email,
-                    "chatGroupName": chat_group_name,
-                    "isDm": False,
+                    "chatEmail": chat_group_email,
+                    "chatName": chat_group_name,
                     "messages": [new_message],
+                    "latestMessage": last_message_dict[chat_group_email],
                     "TSLastMessage": ts_last_message_dict[chat_group_email],
                 }
 
@@ -354,7 +371,7 @@ def api_createChatGroup():
 
     data = request.get_json()
     user_email = data.get("userEmail")
-    chat_group_name = data.get("chatGroupName")
+    chat_group_name = data.get("chatName")
     chat_group_email = f"{chat_group_name}@weikiy.tech"
 
     logger.info(f"user_email: {user_email}")
@@ -382,8 +399,8 @@ def api_createChatGroup():
             jsonify(
                 {
                     "message": msg,
-                    "chatGroupName": chat_group_name,
-                    "chatGroupEmail": chat_group_email,
+                    "chatName": chat_group_name,
+                    "chatEmail": chat_group_email,
                 }
             ),
             200,
@@ -440,15 +457,15 @@ def message(data):
 
         content = {
             "messageId": str(message_id),
-            "chatGroupName": dest_cg_name,
-            "chatGroupEmail": dest_cg_email,
+            "chatName": dest_cg_name,
+            "chatEmail": dest_cg_email,
             "isDm": is_dm,
+            "isThread": False,
             "content": message_body,
             "sender": {
                 "userName": sender_user_name,
                 "userEmail": sender_user_email,
                 "avatarImgPath": "/path/to/user/image.jpg",
-                "online": True,
             },
             "tsSent": extract_ts_without_msec(sent_at),
         }
@@ -474,7 +491,7 @@ def thread_message(data):
     root_message_ts_sent = data["rootMessageTSSent"]
     thread_id = data["threadId"]
     is_dm = bool(data["isDm"])
-    thread_message_body = data["thread_message"]
+    thread_message_body = data["threadMessage"]
     sender_user_email = data["senderEmail"]
     sender_user_name = data["senderName"]
     dest_cg_name = data["destCGName"]
@@ -497,9 +514,15 @@ def thread_message(data):
 
     if is_init:
         sent_at = root_message_ts_sent
-        res, msg = DIRECT_MESSAGE_THREAD_MESSAGES_OP.check_if_dm_thread_existence(
-            sender_email=sender_user_email, receiver_email=dest_cg_email, thread_id=thread_id
-        )
+        if is_dm:
+            res, msg = DIRECT_MESSAGE_THREAD_MESSAGES_OP.check_if_dm_thread_existence(
+                sender_email=sender_user_email, receiver_email=dest_cg_email, thread_id=thread_id
+            )
+        else:
+            res, msg = CHAT_GROUP_THREAD_MESSAGES_OP.check_if_gm_thread_existence(
+                chat_group_email=dest_cg_email, thread_id=thread_id
+            )
+
         if res:
             do_nothing = True
     else:
@@ -520,16 +543,16 @@ def thread_message(data):
         logger.debug("Do Nothing")
         content = {
             "threadId": str(thread_id),
-            "message_id": "-1",
-            "chatGroupName": chat_group_name,
-            "chatGroupEmail": chat_group_email,
+            "messageId": "-1",
+            "chatName": chat_group_name,
+            "chatEmail": chat_group_email,
             "isDm": is_dm,
+            "isThread": True,
             "content": thread_message_body,
             "sender": {
                 "userName": sender_user_name,
                 "userEmail": sender_user_email,
                 "avatar_img_path": "/path/to/user/image.jpg",
-                "online": True,
             },
             "tsSent": extract_ts_without_msec(sent_at),
         }
@@ -555,15 +578,15 @@ def thread_message(data):
         content = {
             "threadId": str(thread_id),
             "messageId": str(message_id),
-            "chatGroupName": chat_group_name,
-            "chatGroupEmail": chat_group_email,
+            "chatName": chat_group_name,
+            "chatEmail": chat_group_email,
             "isDm": is_dm,
+            "isThread": True,
             "content": thread_message_body,
             "sender": {
                 "userName": sender_user_name,
                 "userEmail": sender_user_email,
                 "avatarImgPath": "/path/to/user/image.jpg",
-                "online": True,
             },
             "tsSent": extract_ts_without_msec(sent_at),
         }

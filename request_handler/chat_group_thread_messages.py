@@ -32,6 +32,35 @@ class ChatGroupThreadOperator:
             logger.error(f"{base_error_msg}: {e}")
             return None, base_error_msg
 
+    def check_if_gm_thread_existence(self, chat_group_email, thread_id):
+        try:
+            CGOP = ChatGroupOperator()
+            chat_group_id, msg = CGOP.get_chat_group_id(chat_group_email=chat_group_email)
+            if chat_group_id == -1:
+                msg = f"Chat Group doesn't exist: `{chat_group_email}`"
+                logger.error(msg)
+                return -1, msg
+
+            sql_query = f"""select count(*) from {PGConf.tb_chat_group_thread_messages.value}
+    where chat_group_id = {chat_group_id} and thread_id = {thread_id}"""
+            result = self.connector.run_sql(sql_query)
+
+            if result:
+                detailed_info = f"`{chat_group_email}`: chat_group_id = {chat_group_id}, thread_id = {thread_id}"
+                if result[0][0] == 0:
+                    return False, f"Chat Group thread doesn't exist ({detailed_info})"
+                else:
+                    return True, f"Chat Group thread exists ({detailed_info})"
+            else:
+                base_error_msg = "Unexpected error happened in user existence check"
+                logger.error(base_error_msg)
+                return None, base_error_msg
+
+        except Exception as e:
+            base_error_msg = "Unexpected error happened in check_if_gm_thread_existence"
+            logger.error(f"{base_error_msg}: {e}")
+            return None, base_error_msg
+
     def insert_chat_group_thread_message(
         self,
         chat_group_email: str,
