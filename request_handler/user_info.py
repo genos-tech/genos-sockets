@@ -102,9 +102,9 @@ class UserInfoOperator:
                 for r in res:
                     all_users.append(
                         {
-                            "user_name": str(r[0]),
-                            "user_email": str(r[1]),
-                            "avatar_img_path": f"/path/to/{r[1]}",
+                            "userName": str(r[0]),
+                            "userEmail": str(r[1]),
+                            "avatarImgPath": f"/path/to/{r[1]}",
                         }
                     )
 

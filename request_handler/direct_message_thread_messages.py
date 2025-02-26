@@ -38,7 +38,7 @@ class DMThreadOperator:
             DMOP = DMOperator()
             dm_id, msg = DMOP.get_dm_id(user_1_email=sender_email, user_2_email=receiver_email)
             if dm_id == -1:
-                msg = f"DM doesn't exist: `{sender_email}` amd `{receiver_email}`"
+                msg = f"DM doesn't exist: `{sender_email}` and `{receiver_email}`"
                 logger.error(msg)
                 return -1, msg
 
