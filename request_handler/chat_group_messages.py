@@ -68,6 +68,17 @@ class ChatGroupMessagesOperator:
     def fetch_my_chat_group_messages(self, user_email: str) -> tuple[t.List[tuple[t.Any]], str]:
         try:
             sql_query = f"""
+with GM_NUM_OF_REPLIES as (
+    select 
+        chat_group_id,
+        thread_id,
+        count(*) as num_of_replies
+    from
+        {PGConf.tb_chat_group_thread_messages.value}
+    group by
+        chat_group_id,
+        thread_id
+)
 select
     B.chat_group_email,
     B.chat_group_name,
@@ -75,6 +86,7 @@ select
     A.message_body as content,
     A.sender_email,
     C.user_name as sender_name,
+    coalesce(D.num_of_replies, 0) as num_of_replies,
     A.sent_at as ts_sent
 from
     {PGConf.tb_chat_group_messages.value} as A
@@ -86,6 +98,10 @@ left join
     {PGConf.tb_user_info.value} as C
 on
     A.sender_email = C.user_email
+left join
+    GM_NUM_OF_REPLIES as D
+on
+    A.chat_group_id = D.chat_group_id and A.message_id = D.thread_id
 where
     A.chat_group_id in (
         select
@@ -125,6 +141,17 @@ order by
                 return None, msg
 
             sql_query = f"""
+with GM_NUM_OF_REPLIES as (
+    select 
+        chat_group_id,
+        thread_id,
+        count(*) as num_of_replies
+    from
+        {PGConf.tb_chat_group_thread_messages.value}
+    group by
+        chat_group_id,
+        thread_id
+)
 select
     B.chat_group_email,
     B.chat_group_name,
@@ -132,6 +159,7 @@ select
     A.message_body as content,
     A.sender_email,
     C.user_name as sender_name,
+    coalesce(D.num_of_replies, 0) as num_of_replies,
     A.sent_at as ts_sent
 from
     {PGConf.tb_chat_group_messages.value} as A
@@ -143,6 +171,10 @@ left join
     {PGConf.tb_user_info.value} as C
 on
     A.sender_email = C.user_email
+left join
+    GM_NUM_OF_REPLIES as D
+on
+    A.chat_group_id = D.chat_group_id and A.message_id = D.thread_id
 where
     A.chat_group_id = {chat_group_id}
 order by
