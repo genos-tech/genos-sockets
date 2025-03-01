@@ -66,13 +66,26 @@ class DMMessageOperator:
 
     def fetch_dm_messages(self, user_email: str) -> tuple[t.List[tuple[t.Any]], str]:
         try:
-            sql_query = f"""select
+            sql_query = f"""
+with DM_NUM_OF_REPLIES as (
+    select 
+        dm_id,
+        thread_id,
+        count(*) as num_of_replies
+    from
+        {PGConf.tb_direct_message_thread_messages.value}
+    group by
+        dm_id,
+        thread_id
+)
+select
     A.sender_email,
     B.user_name as sender_name,
     A.receiver_email,
     C.user_name as receiver_name,
     A.message_id,
     A.message_body as content,
+    coalesce(D.num_of_replies, 0) as num_of_replies,
     A.sent_at as sent_at
 from
     {PGConf.tb_direct_message_messages.value}  as A
@@ -84,8 +97,12 @@ left join
     {PGConf.tb_user_info.value} as C
 on
     A.receiver_email = C.user_email
+left join
+    DM_NUM_OF_REPLIES as D
+on
+    A.dm_id = D.dm_id and A.message_id = D.thread_id
 where
-    dm_id in (
+    A.dm_id in (
         select
             dm_id
         from
@@ -94,8 +111,8 @@ where
             '{user_email}' in (user_1_email, user_2_email)
     )
 order by
-    dm_id,
-    message_id;
+    A.dm_id,
+    A.message_id
 """
             result = self.connector.run_sql(sql_query)
 
@@ -122,13 +139,26 @@ order by
                 logger.error(msg)
                 return None, ""
 
-            sql_query = f"""select
+            sql_query = f"""
+with DM_NUM_OF_REPLIES as (
+    select 
+        dm_id,
+        thread_id,
+        count(*) as num_of_replies
+    from
+        {PGConf.tb_direct_message_thread_messages.value}
+    group by
+        dm_id,
+        thread_id
+)
+select
     A.sender_email,
     B.user_name as sender_name,
     A.receiver_email,
     C.user_name as receiver_name,
     A.message_id,
     A.message_body as content,
+    coalesce(D.num_of_replies, 0) as num_of_replies,
     A.sent_at as sent_at
 from
     {PGConf.tb_direct_message_messages.value}  as A
@@ -140,11 +170,15 @@ left join
     {PGConf.tb_user_info.value} as C
 on
     A.receiver_email = C.user_email
+left join
+    DM_NUM_OF_REPLIES as D
+on
+    A.dm_id = D.dm_id and A.message_id = D.thread_id
 where
-    dm_id = {dm_id}
+    A.dm_id = {dm_id}
 order by
-    dm_id,
-    message_id;
+    A.dm_id,
+    A.message_id;
 """
             result = self.connector.run_sql(sql_query)
 

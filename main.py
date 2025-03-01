@@ -219,7 +219,8 @@ def DMMessageHistory():
             receiver_name = str(raw_message[3])
             message_id = str(raw_message[4])
             content = str(raw_message[5])
-            ts_sent = str(raw_message[6])
+            num_of_replies = str(raw_message[6])
+            ts_sent = str(raw_message[7])
 
             # In DM, chat_group_email will be partner's email
             if sender_email == user_email:
@@ -239,6 +240,7 @@ def DMMessageHistory():
                     "userEmail": sender_email,
                     "avatarImgPath": f"/path/to/user/{chat_group_email}.jpg",
                 },
+                "numReplies": num_of_replies,
                 "tsSent": ts_sent,
             }
 
@@ -308,7 +310,8 @@ def GMMessageHistory():
             content = str(raw_message[3])
             sender_email = str(raw_message[4])
             sender_name = str(raw_message[5])
-            ts_sent = str(raw_message[6])
+            num_of_replies = str(raw_message[6])
+            ts_sent = str(raw_message[7])
 
             new_message = {
                 "messageIdWithChatEmail": f"{chat_group_email}-{message_id}",
@@ -320,6 +323,7 @@ def GMMessageHistory():
                     "userEmail": sender_email,
                     "avatar_img_path": f"/path/to/user/{chat_group_email}.jpg",
                 },
+                "numReplies": num_of_replies,
                 "tsSent": ts_sent,
             }
 
