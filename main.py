@@ -97,7 +97,7 @@ def api_signup():
     logger.info("================ Register New User ================")
 
     data = request.get_json()
-    user_name = data.get("name")
+    user_name = data.get("username")
     user_email = data.get("email")
     user_password = data.get("password")
 
