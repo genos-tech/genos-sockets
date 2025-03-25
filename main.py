@@ -558,27 +558,6 @@ def message(data):
             send(content, to=dest_cg_email, callback=acknowledge)
             logger.info(content)
 
-        # if message_id not in [None, -1]:
-
-        #     content = {
-        #         "messageId": str(message_id),
-        #         "chatName": dest_cg_name,
-        #         "chatEmail": dest_cg_email,
-        #         "isDm": is_dm,
-        #         "isThread": False,
-        #         "content": message_body,
-        #         "sender": {
-        #             "userName": sender_user_name,
-        #             "userEmail": sender_user_email,
-        #             "avatarImgPath": "/path/to/user/image.jpg",
-        #         },
-        #         "tsSent": extract_ts_without_msec(sent_at),
-        #     }
-
-        #     logger.info("Broadcasting the following message to everyone")
-        #     send(content, to=dest_cg_email, callback=acknowledge)
-        #     logger.info(content)
-
         else:
             logger.warning("No message broadcasted")
 
@@ -669,7 +648,7 @@ def thread_message(data):
                     data = {}
                     response = http_request_with_token(method, url, data, access_token)
                     res = response["dm_thread_exists"]
-                    print("DM thread message inserted:",response)
+                    print("DM thread message inserted:", response)
             else:
                 res, msg = CHAT_GROUP_THREAD_MESSAGES_OP.check_if_gm_thread_existence(
                     chat_group_email=dest_cg_email, thread_id=thread_id
@@ -709,7 +688,7 @@ def thread_message(data):
                     data = {}
                     response = http_request_with_token(method, url, data, access_token)
                     res = response["gm_thread_exists"]
-                    print("GM thread message inserted:",response)
+                    print("GM thread message inserted:", response)
 
             if res:
                 do_nothing = True
@@ -984,6 +963,23 @@ def connect():
 
             try:
                 my_dms, msg = DIRECT_MESSAGE_OP.fetch_my_attending_dms(user_email)
+
+                # API V2 request
+                method = "GET"
+                url = f"{BASEURL}/dm/getAllMyDMEmails/"
+                queries = {
+                    "user_email": user_email,
+                }
+                q = []
+                for k, v in queries.items():
+                    q.append(f"{k}={v}")
+
+                if q != []:
+                    url += "?{}".format("&".join(q))
+                data = {}
+                response = http_request_with_token(method, url, data, access_token)
+                my_dms = response["dm_emails"]
+
                 for dm in my_dms:
                     logger.debug(f"`{user_email}` joins to `{dm}`")
                     join_room(dm)
@@ -991,6 +987,23 @@ def connect():
                 my_chat_groups, msg = CHAT_GROUP_MEMBER_OP.fetch_my_attending_chat_groups(
                     user_email
                 )
+
+                # API V2 request
+                method = "GET"
+                url = f"{BASEURL}/gm/getAllMyGMEmails/"
+                queries = {
+                    "attendee_email": user_email,
+                }
+                q = []
+                for k, v in queries.items():
+                    q.append(f"{k}={v}")
+
+                if q != []:
+                    url += "?{}".format("&".join(q))
+                data = {}
+                response = http_request_with_token(method, url, data, access_token)
+                my_chat_groups = response["gm_emails"]
+
                 for cg in my_chat_groups:
                     logger.debug(f"`{user_email}` joins to `{cg}`")
                     join_room(cg)
