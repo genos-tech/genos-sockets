@@ -500,6 +500,9 @@ def message(data):
             }
             response = http_request_with_token(method, url, data, access_token)
 
+            message_id = int(response["message_id"])
+            chat_id = int(dm_id)
+
         else:
             message_id, msg = CHAT_GROUP_MESSAGES_OP.insert_chat_group_message(
                 chat_group_email=dest_cg_email,
@@ -535,12 +538,15 @@ def message(data):
                 "message_body": message_body,
             }
             response = http_request_with_token(method, url, data, access_token)
-            message_id = response["message_id"]
+
+            message_id = int(response["message_id"])
+            chat_id = int(gm_id)
 
         if message_id not in [None, -1]:
 
             content = {
-                "messageId": str(message_id),
+                "chatId": chat_id,
+                "messageId": int(message_id),
                 "chatName": dest_cg_name,
                 "chatEmail": dest_cg_email,
                 "isDm": is_dm,
@@ -771,6 +777,9 @@ def thread_message(data):
                 print("data:", data)
                 response = http_request_with_token(method, url, data, access_token)
 
+                message_id = int(response["thread_message_id"])
+                chat_id = int(dm_id)
+
             else:
                 message_id, msg = CHAT_GROUP_THREAD_MESSAGES_OP.insert_chat_group_thread_message(
                     chat_group_email=dest_cg_email,
@@ -815,9 +824,13 @@ def thread_message(data):
                 print("data:", data)
                 response = http_request_with_token(method, url, data, access_token)
 
+                message_id = int(response["thread_message_id"])
+                chat_id = int(gm_id)
+
             content = {
-                "threadId": str(thread_id),
-                "messageId": str(message_id),
+                "chatId": chat_id,
+                "threadId": int(thread_id),
+                "messageId": message_id,
                 "chatName": chat_group_name,
                 "chatEmail": chat_group_email,
                 "isDm": is_dm,
