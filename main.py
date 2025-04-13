@@ -358,6 +358,7 @@ def thread_message(data):
     sender_user_name = data["senderName"]
     dest_cg_name = data["destCGName"]
     dest_cg_id = int(data["destCGId"])
+    task_id = data.get("taskId", None)
 
     logger.info("Received message from client via socket")
     logger.info(f"Thread Id: {thread_id}")
@@ -470,6 +471,7 @@ def thread_message(data):
                     "sender_id": sender_user_id,
                     "receiver_id": dm_partner_user_id,
                     "message_body": thread_message_body,
+                    "task": int(task_id) if task_id else None,
                 }
                 print("post body:", data)
                 print("url:", url)
@@ -487,6 +489,7 @@ def thread_message(data):
                     "parent_message_id": thread_id,
                     "sender_id": sender_user_id,
                     "message_body": thread_message_body,
+                    "task": int(task_id) if task_id else None,
                 }
                 print("post body:", data)
                 print("url:", url)
@@ -509,6 +512,7 @@ def thread_message(data):
                         "userId": sender_user_id,
                         "avatarImgPath": "/path/to/user/image.jpg",
                     },
+                    "taskId": int(task_id) if task_id else None,
                     "tsSent": extract_ts_without_msec(sent_at),
                 }
             else:
