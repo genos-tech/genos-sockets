@@ -42,6 +42,7 @@ def acknowledge(response):
 def connect():
     logger.info("============== New WS Connection ==============")
 
+    team_id = request.args.get("teamId")
     connected_user_id = request.args.get("userId")
     connected_user_name = request.args.get("userName")
     access_token = request.headers.get("Authorization")
@@ -70,12 +71,12 @@ def connect():
                 data = {}
                 print(url)
                 response = http_request_with_token(method, url, data, access_token)
-                print("response:", response)
+                print(response)
                 my_dms = response["dm_ids"]
 
                 for dm in my_dms:
-                    logger.debug(f"`{connected_user_id}` joins to `{dm}`")
-                    join_room(dm)
+                    logger.debug(f"`{connected_user_id}` joins to `dm-{dm}`")
+                    join_room(f"dm-{dm}")
 
                 # API V2 request
                 method = "GET"
@@ -94,8 +95,28 @@ def connect():
                 my_chat_groups = response["gm_ids"]
 
                 for cg in my_chat_groups:
-                    logger.debug(f"`{connected_user_id}` joins to `{cg}`")
-                    join_room(cg)
+                    logger.debug(f"`{connected_user_id}` joins to `gm-{cg}`")
+                    join_room(f"gm-{cg}")
+
+                # API V2 request
+                method = "GET"
+                url = f"{BASEURL}/project/getTeamProjects/"
+                queries = {"user_id": connected_user_id, "team_id": team_id}
+                q = []
+                for k, v in queries.items():
+                    q.append(f"{k}={v}")
+
+                if q != []:
+                    url += "?{}".format("&".join(q))
+                data = {}
+                print(url)
+                response = http_request_with_token(method, url, data, access_token)
+                print(response)
+
+                for project in response:
+                    project_id = project["projectId"]
+                    logger.debug(f"`{connected_user_id}` joins to project `prj-{project_id}`")
+                    join_room(f"prj-{project_id}")
 
             except Exception as e:
                 logger.error(traceback.format_exc())
@@ -173,6 +194,9 @@ def handle_join(data):
                     print("access_token:", access_token)
                     print(response)
                     joining_chat_id = response["dm_id"]
+                    
+                logger.info(f"{connected_user_id} has joined the group `dm-{joining_chat_id}`")
+                join_room(f"dm-{joining_chat_id}")
         else:
             # API V2 request
             method = "POST"
@@ -182,11 +206,17 @@ def handle_join(data):
             print("url:", url)
             response = http_request_with_token(method, url, data, access_token)
             print(response)
+            
+            logger.info(f"{connected_user_id} has joined the group `gm-{joining_chat_id}`")
+            join_room(f"gm-{joining_chat_id}")
 
-        join_room(joining_chat_id)
-        logger.info(f"{connected_user_id} has joined the group `{joining_chat_id}`")
 
     logger.info("=================================================")
+
+
+@socketio.on("join_project")
+def join_project(data):
+    logger.info("============== Joining Project ==============")
 
 
 @socketio.on("leave")
@@ -358,6 +388,7 @@ def thread_message(data):
     sender_user_name = data["senderName"]
     dest_cg_name = data["destCGName"]
     dest_cg_id = int(data["destCGId"])
+    task_id = data.get("taskId", None)
 
     logger.info("Received message from client via socket")
     logger.info(f"Thread Id: {thread_id}")
@@ -470,6 +501,7 @@ def thread_message(data):
                     "sender_id": sender_user_id,
                     "receiver_id": dm_partner_user_id,
                     "message_body": thread_message_body,
+                    "task": int(task_id) if task_id else None,
                 }
                 print("post body:", data)
                 print("url:", url)
@@ -487,6 +519,7 @@ def thread_message(data):
                     "parent_message_id": thread_id,
                     "sender_id": sender_user_id,
                     "message_body": thread_message_body,
+                    "task": int(task_id) if task_id else None,
                 }
                 print("post body:", data)
                 print("url:", url)
@@ -509,6 +542,7 @@ def thread_message(data):
                         "userId": sender_user_id,
                         "avatarImgPath": "/path/to/user/image.jpg",
                     },
+                    "taskId": int(task_id) if task_id else None,
                     "tsSent": extract_ts_without_msec(sent_at),
                 }
             else:
@@ -521,6 +555,39 @@ def thread_message(data):
         logger.info(content)
 
     logger.info("=================================================")
+
+
+@socketio.on("task_comment")
+def task_comment(data):
+    logger.info("================ Receive Task Comment ================")
+
+    connected_user_id = request.args.get("userId")
+    access_token = request.headers.get("Authorization")
+
+    # API V2 request
+    method = "POST"
+    url = f"{BASEURL}/task/addComment/"
+    post_body = {
+        "task_id": data["task_id"],
+        "sender_id": connected_user_id,
+        "comment_body": data["comment_body"],
+    }
+    print("post body:", post_body)
+    print("url:", url)
+    response = http_request_with_token(method, url, post_body, access_token)
+    print(response)
+
+    response_data = {
+        "projectId": data["project_id"],
+        "taskId": response["task"],
+        "commentId": response["comment_id"],
+        "commentBody": response["comment_body"],
+        "tsSent": response["ts_sent_at"],
+        "senderId": response["sender"],
+    }
+
+    logger.debug(f"`{connected_user_id}` sent to `prj-{data["project_id"]}`")
+    send(response_data, to=f"prj-{data["project_id"]}", callback=acknowledge)
 
 
 if __name__ == "__main__":
