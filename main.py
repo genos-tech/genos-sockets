@@ -7,6 +7,7 @@ from flask_jwt_extended import JWTManager
 from utils.common import (
     get_jst_now_millisec_str,
     extract_ts_without_msec,
+    get_jst_now_without_millisec_str
 )
 from utils.custom_logger import CustomLogger
 from utils.djnago_backend_api import BASEURL, http_request_with_token
@@ -194,6 +195,39 @@ def handle_join(data):
                     print("access_token:", access_token)
                     print(response)
                     joining_chat_id = response["dm_id"]
+                    
+                    # Add initial message
+                    method = "POST"
+                    url = f"{BASEURL}/dm/addMessage/"
+                    data = {
+                        "dm_id": joining_chat_id,
+                        "sender_id": connected_user_id,
+                        "receiver_id": dm_partner_user_id,
+                        "message_body": "Joined",
+                    }
+                    print("post body:", data)
+                    print("url:", url)
+                    response = http_request_with_token(method, url, data, access_token)
+                    print(response)
+                    
+                    content = {
+                        "chatId": joining_chat_id,
+                        "messageId": 1,
+                        "chatName": joining_chat_name,
+                        "isDm": True,
+                        "dmPartnerUserId": dm_partner_user_id,
+                        "isThread": False,
+                        "content": "Joined",
+                        "sender": {
+                            "userName": connected_user_name,
+                            "userId": connected_user_id,
+                            "avatarImgPath": "/path/to/user/image.jpg",
+                        },
+                        "tsSent": get_jst_now_without_millisec_str(),
+                    }
+                    
+                    join_room(f"dm-{joining_chat_id}")
+                    send(content, to=f"dm-{joining_chat_id}", callback=acknowledge)
                     
                 logger.info(f"{connected_user_id} has joined the group `dm-{joining_chat_id}`")
                 join_room(f"dm-{joining_chat_id}")

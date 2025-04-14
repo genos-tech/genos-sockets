@@ -12,6 +12,11 @@ def get_jst_now_millisec_str():
     return datetime.now(jst).strftime("%Y-%m-%d %H:%M:%S.%s")
 
 
+def get_jst_now_without_millisec_str():
+    jst = pytz.timezone("Asia/Tokyo")
+    return datetime.now(jst).strftime("%Y-%m-%d %H:%M:%S")
+
+
 def get_utc_now_str():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
