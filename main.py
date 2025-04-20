@@ -196,7 +196,10 @@ def handle_join(data):
                     print(response)
                     joining_chat_id = response["dm_id"]
                     
-                    message_body = { "type": "paragraph", "content": [{ text: "Joined" }]}
+                    message_body = [
+                            { "type": "paragraph", "content": [{ "type": "text", "text": "Joined", "styles": {} }] },
+                            { "type": "paragraph", "content": [{ "type": "text", "text": "", "styles": {} }] }
+                            ]
                     
                     # Add initial message
                     method = "POST"
