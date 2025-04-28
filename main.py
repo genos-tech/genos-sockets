@@ -7,6 +7,7 @@ from flask_jwt_extended import JWTManager
 from utils.common import (
     get_jst_now_millisec_str,
     extract_ts_without_msec,
+    get_jst_now_without_millisec_str
 )
 from utils.custom_logger import CustomLogger
 from utils.djnago_backend_api import BASEURL, http_request_with_token
@@ -195,6 +196,55 @@ def handle_join(data):
                     print(response)
                     joining_chat_id = response["dm_id"]
                     
+                    message_body = [
+                            { "type": "paragraph", "content": [{ "type": "text", "text": "Joined", "styles": {} }] },
+                            { "type": "paragraph", "content": [{ "type": "text", "text": "", "styles": {} }] }
+                            ]
+                    
+                    # Add initial message
+                    method = "POST"
+                    url = f"{BASEURL}/dm/addMessage/"
+                    data = {
+                        "dm_id": joining_chat_id,
+                        "sender_id": connected_user_id,
+                        "receiver_id": dm_partner_user_id,
+                        "message_body": message_body,
+                    }
+                    print("post body:", data)
+                    print("url:", url)
+                    response = http_request_with_token(method, url, data, access_token)
+                    print(response)
+                    
+                    try:
+                        # TODO: Need to consider the case that the first line 
+                        # (i.e., message_body[0]) is empty but later exists.
+                        content_text = message_body[0]["content"][-1][
+                            "text"
+                        ]
+                    except:
+                        print("In join WS",message_body)
+                        content_text = "Failed to get text..."
+                            
+                    content = {
+                        "chatId": joining_chat_id,
+                        "messageId": 1,
+                        "chatName": joining_chat_name,
+                        "isDm": True,
+                        "dmPartnerUserId": dm_partner_user_id,
+                        "isThread": False,
+                        "content": message_body,
+                        "contentText": content_text,
+                        "sender": {
+                            "userName": connected_user_name,
+                            "userId": connected_user_id,
+                            "avatarImgPath": "/path/to/user/image.jpg",
+                        },
+                        "tsSent": get_jst_now_without_millisec_str(),
+                    }
+                    
+                    join_room(f"dm-{joining_chat_id}")
+                    send(content, to=f"dm-{joining_chat_id}", callback=acknowledge)
+                    
                 logger.info(f"{connected_user_id} has joined the group `dm-{joining_chat_id}`")
                 join_room(f"dm-{joining_chat_id}")
         else:
@@ -256,6 +306,7 @@ def message(data):
     logger.info(f"Sender Id: {sender_user_id}")
     logger.info(f"Receiver name: {dest_cg_name}")
     logger.info(f"Receiver Id: {dest_cg_id}")
+    logger.info(f"dm_partner_user_id: {dm_partner_user_id}")
     logger.info(f"is_dm: {is_dm}")
     logger.info(f"{sender_user_name} said: {message_body} (sent to {dest_cg_id})")
 
@@ -344,6 +395,16 @@ def message(data):
                 chat_id = dest_cg_id
 
         if message_id not in [None, -1]:
+            try:
+                # TODO: Need to consider the case that the first line 
+                # (i.e., message_body[0]) is empty but later exists.
+                content_text = message_body[0]["content"][-1][
+                    "text"
+                ]
+            except:
+                print("In message WS",message_body)
+                content_text = "Failed to get text..."
+                    
             content = {
                 "chatId": chat_id,
                 "messageId": int(message_id),
@@ -352,6 +413,7 @@ def message(data):
                 "dmPartnerUserId": dm_partner_user_id,
                 "isThread": False,
                 "content": message_body,
+                "contentText": content_text,
                 "sender": {
                     "userName": sender_user_name,
                     "userId": sender_user_id,
@@ -361,7 +423,7 @@ def message(data):
             }
 
             logger.info("Broadcasting the following message to everyone")
-            send(content, to=dest_cg_id, callback=acknowledge)
+            send(content, to=f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}", callback=acknowledge)
             logger.info(content)
 
         else:
@@ -528,6 +590,16 @@ def thread_message(data):
                 message_id = int(response["thread_message_id"])
 
             if message_id not in [None, -1]:
+                try:
+                    # TODO: Need to consider the case that the first line 
+                    # (i.e., message_body[0]) is empty but later exists.
+                    content_text = thread_message_body[0]["content"][-1][
+                        "text"
+                    ]
+                except:
+                    print("In thread message WS:",thread_message_body)
+                    content_text = "Failed to get text..."
+                
                 content = {
                     "chatId": dest_cg_id,
                     "threadId": int(thread_id),
@@ -537,6 +609,7 @@ def thread_message(data):
                     "dmPartnerUserId": dm_partner_user_id,
                     "isThread": True,
                     "content": thread_message_body,
+                    "contentText": content_text,
                     "sender": {
                         "userName": sender_user_name,
                         "userId": sender_user_id,
@@ -550,7 +623,7 @@ def thread_message(data):
 
         logger.info("Broadcasting the following thread message to everyone")
 
-        send(content, to=dest_cg_id, callback=acknowledge)
+        send(content, to=f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}", callback=acknowledge)
 
         logger.info(content)
 
