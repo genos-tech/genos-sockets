@@ -142,8 +142,8 @@ def disconnect(auth):
 def handle_join(data):
     logger.info("============== Joining DM/GM ==============")
 
+    connected_users_team_id = request.args.get("teamId")
     connected_user_id = request.args.get("userId")
-    connected_user_name = request.args.get("userName")
 
     joining_chat_id = data["joiningCGId"]
     joining_chat_name = data["joiningCGName"]
@@ -155,6 +155,11 @@ def handle_join(data):
         emit(
             "auth_error",
             {"message": "Authorization token is missing or invalid"},
+        )
+    elif dm_partner_user_id == "" or dm_partner_user_id == None:
+        emit(
+            "param_error",
+            {"message": "dmPartnerUserId is wrong"},
         )
     else:
         logger.info(f"Joining to (Id): {joining_chat_id}")
@@ -201,6 +206,33 @@ def handle_join(data):
                             { "type": "paragraph", "content": [{ "type": "text", "text": "", "styles": {} }] }
                             ]
                     
+                    # Get user info
+                    method = "GET"
+                    url = f"{BASEURL}/team/getTeamMemberInfo/"
+                    queries = {"team_id": connected_users_team_id,"user_id": connected_user_id}
+                    q = []
+                    for k, v in queries.items():
+                        q.append(f"{k}={v}")
+
+                    if q != []:
+                        url += "?{}".format("&".join(q))
+                    data = {}
+                    print(url)
+                    sender = http_request_with_token(method, url, data, access_token)
+                    
+                    method = "GET"
+                    url = f"{BASEURL}/team/getTeamMemberInfo/"
+                    queries = {"team_id": connected_users_team_id,"user_id": dm_partner_user_id}
+                    q = []
+                    for k, v in queries.items():
+                        q.append(f"{k}={v}")
+
+                    if q != []:
+                        url += "?{}".format("&".join(q))
+                    data = {}
+                    print(url)
+                    receiver = http_request_with_token(method, url, data, access_token)
+                    
                     # Add initial message
                     method = "POST"
                     url = f"{BASEURL}/dm/addMessage/"
@@ -230,15 +262,11 @@ def handle_join(data):
                         "messageId": 1,
                         "chatName": joining_chat_name,
                         "isDm": True,
-                        "dmPartnerUserId": dm_partner_user_id,
+                        "dmPartnerUser": receiver,
                         "isThread": False,
                         "content": message_body,
                         "contentText": content_text,
-                        "sender": {
-                            "userName": connected_user_name,
-                            "userId": connected_user_id,
-                            "avatarImgPath": "/path/to/user/image.jpg",
-                        },
+                        "sender": sender,
                         "tsSent": get_jst_now_without_millisec_str(),
                     }
                     
@@ -290,6 +318,7 @@ def handle_leave(data):
 def message(data):
     logger.info("================ Receive Message ================")
 
+    team_id = request.args.get("teamId")
     sender_user_name = request.args.get("userName")
     sender_user_id = request.args.get("userId")
     access_token = request.headers.get("Authorization")
@@ -317,7 +346,7 @@ def message(data):
             {"message": "Authorization token is missing or invalid"},
             to=dest_cg_id,
         )
-    elif is_dm == True and dm_partner_user_id == None:
+    elif is_dm == True and (dm_partner_user_id == None or dm_partner_user_id == ""):
         logger.error(f"dm_partner_user_id is required to send dm message: {dm_partner_user_id}")
         emit(
             "params_error",
@@ -404,21 +433,45 @@ def message(data):
             except:
                 print("In message WS",message_body)
                 content_text = "Failed to get text..."
+                
+            # Get user info
+            method = "GET"
+            url = f"{BASEURL}/team/getTeamMemberInfo/"
+            queries = {"team_id": team_id,"user_id": sender_user_id}
+            q = []
+            for k, v in queries.items():
+                q.append(f"{k}={v}")
+
+            if q != []:
+                url += "?{}".format("&".join(q))
+            data = {}
+            print(url)
+            sender = http_request_with_token(method, url, data, access_token)
+            
+            method = "GET"
+            url = f"{BASEURL}/team/getTeamMemberInfo/"
+            queries = {"team_id": team_id,"user_id": dm_partner_user_id}
+            q = []
+            for k, v in queries.items():
+                q.append(f"{k}={v}")
+
+            if q != []:
+                url += "?{}".format("&".join(q))
+            data = {}
+            print(url)
+            receiver = http_request_with_token(method, url, data, access_token)
+            
                     
             content = {
                 "chatId": chat_id,
                 "messageId": int(message_id),
                 "chatName": dest_cg_name,
                 "isDm": is_dm,
-                "dmPartnerUserId": dm_partner_user_id,
+                "dmPartnerUser": receiver,
                 "isThread": False,
                 "content": message_body,
                 "contentText": content_text,
-                "sender": {
-                    "userName": sender_user_name,
-                    "userId": sender_user_id,
-                    "avatarImgPath": "/path/to/user/image.jpg",
-                },
+                "sender": sender,
                 "tsSent": extract_ts_without_msec(sent_at),
             }
 
@@ -436,7 +489,7 @@ def message(data):
 def thread_message(data):
     logger.info("================ Receive Thread Message ================")
 
-    connected_user_id = request.args.get("userId")
+    team_id = request.args.get("teamId")
     connected_user_name = request.args.get("userName")
     access_token = request.headers.get("Authorization")
 
@@ -470,7 +523,7 @@ def thread_message(data):
             {"message": "Authorization token is missing or invalid"},
             to=dest_cg_id,
         )
-    elif is_dm == True and dm_partner_user_id == None:
+    elif is_dm == True and (dm_partner_user_id == None or dm_partner_user_id == ""):
         logger.error(f"dm_partner_user_id is required to send dm message: {dm_partner_user_id}")
         emit(
             "params_error",
@@ -600,21 +653,45 @@ def thread_message(data):
                     print("In thread message WS:",thread_message_body)
                     content_text = "Failed to get text..."
                 
+                # Get user info
+                method = "GET"
+                url = f"{BASEURL}/team/getTeamMemberInfo/"
+                queries = {"team_id": team_id,"user_id": sender_user_id}
+                q = []
+                for k, v in queries.items():
+                    q.append(f"{k}={v}")
+
+                if q != []:
+                    url += "?{}".format("&".join(q))
+                data = {}
+                print(url)
+                sender = http_request_with_token(method, url, data, access_token)
+                
+                method = "GET"
+                url = f"{BASEURL}/team/getTeamMemberInfo/"
+                queries = {"team_id": team_id,"user_id": dm_partner_user_id}
+                q = []
+                for k, v in queries.items():
+                    q.append(f"{k}={v}")
+
+                if q != []:
+                    url += "?{}".format("&".join(q))
+                data = {}
+                print(url)
+                receiver = http_request_with_token(method, url, data, access_token)
+
+                
                 content = {
                     "chatId": dest_cg_id,
                     "threadId": int(thread_id),
                     "messageId": message_id,
                     "chatName": chat_group_name,
                     "isDm": is_dm,
-                    "dmPartnerUserId": dm_partner_user_id,
+                    "dmPartnerUser": receiver,
                     "isThread": True,
                     "content": thread_message_body,
                     "contentText": content_text,
-                    "sender": {
-                        "userName": sender_user_name,
-                        "userId": sender_user_id,
-                        "avatarImgPath": "/path/to/user/image.jpg",
-                    },
+                    "sender":sender,
                     "taskId": int(task_id) if task_id else None,
                     "tsSent": extract_ts_without_msec(sent_at),
                 }
