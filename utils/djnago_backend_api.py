@@ -1,6 +1,6 @@
 import requests
 
-BASEURL = "http://192.168.10.13:8890/api/v2"
+BASEURL = "http://localhost:8890/api/v2"
 
 
 def http_request_with_token(
