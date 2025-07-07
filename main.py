@@ -149,6 +149,7 @@ def handle_join(data):
     joining_chat_name = data["joiningCGName"]
     dm_partner_user_id = data["dmPartnerUserId"]  # use only if id_dm == True
     is_dm = bool(data["isDm"])
+    chat_type = int(data["chatType"])
 
     access_token = request.headers.get("Authorization")
     if access_token == "":
@@ -261,7 +262,8 @@ def handle_join(data):
                         "chatId": joining_chat_id,
                         "messageId": 1,
                         "chatName": joining_chat_name,
-                        "isDm": True,
+                        "isDm": is_dm,
+                        "chatType": chat_type,
                         "dmPartnerUser": receiver,
                         "isThread": False,
                         "content": message_body,
@@ -327,6 +329,7 @@ def message(data):
     dest_cg_name = data["destCGName"]
     dest_cg_id = int(data["destCGId"])
     is_dm = data["isDm"]
+    chat_type = int(data["chatType"])
     dm_partner_user_id = data["dmPartnerUserId"]
 
     logger.info("Received message from client via socket")
@@ -467,6 +470,7 @@ def message(data):
                 "messageId": int(message_id),
                 "chatName": dest_cg_name,
                 "isDm": is_dm,
+                "chatType": chat_type,
                 "dmPartnerUser": receiver,
                 "isThread": False,
                 "content": message_body,
@@ -497,6 +501,7 @@ def thread_message(data):
     root_message_ts_sent = data["rootMessageTSSent"]
     thread_id = int(data["threadId"])
     is_dm = bool(data["isDm"])
+    chat_type = int(data["chatType"])
     dm_partner_user_id = data["dmPartnerUserId"]
     thread_message_body = data["threadMessage"]
     sender_user_id = data["senderId"]
@@ -687,6 +692,7 @@ def thread_message(data):
                     "messageId": message_id,
                     "chatName": chat_group_name,
                     "isDm": is_dm,
+                    "chatType": chat_type,
                     "dmPartnerUser": receiver,
                     "isThread": True,
                     "content": thread_message_body,
