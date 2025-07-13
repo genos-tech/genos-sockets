@@ -102,7 +102,7 @@ def connect():
                 # API V2 request
                 method = "GET"
                 url = f"{BASEURL}/project/getTeamProjects/"
-                queries = {"user_id": connected_user_id, "team_id": team_id}
+                queries = {"attendee_id": connected_user_id, "team_id": team_id}
                 q = []
                 for k, v in queries.items():
                     q.append(f"{k}={v}")
