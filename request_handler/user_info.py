@@ -162,25 +162,3 @@ if __name__ == "__main__":
 
     res = op.get_user_name_from_email(user_email="hello.wikiy@weikiy.tech1")
     print(res)
-
-
-    data = [
-    {
-        "chat_group_email": "hello.weikiy@weikiy.tech",
-        "chat_group_name": "Weikiy",
-        "is_dm": True,
-        "messages": [
-            {
-                "message_id": "1",
-                "content": "Welcome to Weikiy",
-                "sender": {
-                    "user_email": "hello.weikiy@weikiy.tech",
-                    "user_name": "Weikiy",
-                    "avatar_img_path": "/path/to/user/hello.weikiy@weikiy.tech.jpg",
-                },
-                "ts_sent": "2025-02-17 15:08:08.173980",
-            }
-        ],
-        "ts_last_message": "2025-02-17 15:08:08.173980",
-    }
-]

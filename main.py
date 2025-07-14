@@ -76,7 +76,7 @@ def connect():
                 my_dms = response["dm_ids"]
 
                 for dm in my_dms:
-                    logger.debug(f"`{connected_user_id}` joins to `dm-{dm}`")
+                    logger.debug(f"`{connected_user_name}` joins to `dm-{dm}`")
                     join_room(f"dm-{dm}")
 
                 # API V2 request
@@ -96,7 +96,7 @@ def connect():
                 my_chat_groups = response["gm_ids"]
 
                 for cg in my_chat_groups:
-                    logger.debug(f"`{connected_user_id}` joins to `gm-{cg}`")
+                    logger.debug(f"`{connected_user_name}` joins to `gm-{cg}`")
                     join_room(f"gm-{cg}")
 
                 # API V2 request
@@ -115,9 +115,16 @@ def connect():
                 print(response)
 
                 for project in response:
-                    project_id = project["projectId"]
-                    logger.debug(f"`{connected_user_id}` joins to project `prj-{project_id}`")
-                    join_room(f"prj-{project_id}")
+                    if "projectId" in project:
+                        project_id = project["projectId"]
+                        logger.debug(f"`{connected_user_name}` joins to project `prj-{project_id}`")
+                        join_room(f"prj-{project_id}")
+                    else:
+                        logger.error("projectId not found for api/v2/project/getTeamProjects/")
+                        emit(
+                            "param_error",
+                            {"message": "projectId not found for api/v2/project/getTeamProjects/"},
+                        )
 
             except Exception as e:
                 logger.error(traceback.format_exc())
@@ -144,6 +151,7 @@ def handle_join(data):
 
     connected_users_team_id = request.args.get("teamId")
     connected_user_id = request.args.get("userId")
+    connected_user_name = request.args.get("userName")
 
     joining_chat_id = data["joiningCGId"]
     joining_chat_name = data["joiningCGName"]
@@ -157,11 +165,7 @@ def handle_join(data):
             "auth_error",
             {"message": "Authorization token is missing or invalid"},
         )
-    elif dm_partner_user_id == "" or dm_partner_user_id == None:
-        emit(
-            "param_error",
-            {"message": "dmPartnerUserId is wrong"},
-        )
+        logger.error("Authorization token is missing or invalid")
     else:
         logger.info(f"Joining to (Id): {joining_chat_id}")
         logger.info(f"Joining to (name): {joining_chat_name}")
@@ -172,113 +176,119 @@ def handle_join(data):
         if is_dm:
             # if dm doesn't exist, create it.
             if int(joining_chat_id) == -1:
-                # Check DM existence
-                method = "GET"
-                url = f"{BASEURL}/dm/checkExistence/"
-                queries = {
-                    "user_1_id": connected_user_id,
-                    "user_2_id": dm_partner_user_id,
-                }
-                q = []
-                for k, v in queries.items():
-                    q.append(f"{k}={v}")
-                if q != []:
-                    url += "?{}".format("&".join(q))
-                data = {}
-                print(url)
-                response = http_request_with_token(method, url, data, access_token)
-                print(response)
-
-                if response.get("dm_exists", None):
-                    joining_chat_id = response["dm_id"]
+                if dm_partner_user_id == "" or dm_partner_user_id == None:
+                    emit(
+                        "param_error",
+                        {"message": "dmPartnerUserId is wrong"},
+                    )
+                    logger.error("Authorization token is missing or invalid")
                 else:
-                    # Create DM
-                    method = "POST"
-                    url = f"{BASEURL}/dm/create/"
-                    data = {"user_1_id": connected_user_id, "user_2_id": dm_partner_user_id}
-                    print("post body:", data)
-                    print("url:", url)
+                    # Check DM existence
+                    method = "GET"
+                    url = f"{BASEURL}/dm/checkExistence/"
+                    queries = {
+                        "user_1_id": connected_user_id,
+                        "user_2_id": dm_partner_user_id,
+                    }
+                    q = []
+                    for k, v in queries.items():
+                        q.append(f"{k}={v}")
+                    if q != []:
+                        url += "?{}".format("&".join(q))
+                    data = {}
+                    print(url)
                     response = http_request_with_token(method, url, data, access_token)
-                    print("access_token:", access_token)
                     print(response)
-                    joining_chat_id = response["dm_id"]
-                    
-                    message_body = [
-                            { "type": "paragraph", "content": [{ "type": "text", "text": "Joined", "styles": {} }] },
-                            { "type": "paragraph", "content": [{ "type": "text", "text": "", "styles": {} }] }
+
+                    if response.get("dm_exists", None):
+                        joining_chat_id = response["dm_id"]
+                    else:
+                        # Create DM
+                        method = "POST"
+                        url = f"{BASEURL}/dm/create/"
+                        data = {"user_1_id": connected_user_id, "user_2_id": dm_partner_user_id}
+                        print("url:", url)
+                        response = http_request_with_token(method, url, data, access_token)
+                        print(response)
+                        joining_chat_id = response["dm_id"]
+                        
+                        message_body = [
+                                { "type": "paragraph", "content": [{ "type": "text", "text": "Joined", "styles": {} }] },
+                                { "type": "paragraph", "content": [{ "type": "text", "text": "", "styles": {} }] }
+                                ]
+                        
+                        # Get user info
+                        method = "GET"
+                        url = f"{BASEURL}/team/getTeamMemberInfo/"
+                        queries = {"team_id": connected_users_team_id,"user_id": connected_user_id}
+                        q = []
+                        for k, v in queries.items():
+                            q.append(f"{k}={v}")
+
+                        if q != []:
+                            url += "?{}".format("&".join(q))
+                        data = {}
+                        print(url)
+                        sender = http_request_with_token(method, url, data, access_token)
+                        
+                        method = "GET"
+                        url = f"{BASEURL}/team/getTeamMemberInfo/"
+                        queries = {"team_id": connected_users_team_id,"user_id": dm_partner_user_id}
+                        q = []
+                        for k, v in queries.items():
+                            q.append(f"{k}={v}")
+
+                        if q != []:
+                            url += "?{}".format("&".join(q))
+                        data = {}
+                        print(url)
+                        receiver = http_request_with_token(method, url, data, access_token)
+                        
+                        # Add initial message
+                        method = "POST"
+                        url = f"{BASEURL}/dm/addMessage/"
+                        data = {
+                            "dm_id": joining_chat_id,
+                            "sender_id": connected_user_id,
+                            "receiver_id": dm_partner_user_id,
+                            "message_body": message_body,
+                        }
+                        print("url:", url)
+                        response = http_request_with_token(method, url, data, access_token)
+                        print(response)
+                        
+                        try:
+                            # TODO: Need to consider the case that the first line 
+                            # (i.e., message_body[0]) is empty but later exists.
+                            content_text = message_body[0]["content"][-1][
+                                "text"
                             ]
-                    
-                    # Get user info
-                    method = "GET"
-                    url = f"{BASEURL}/team/getTeamMemberInfo/"
-                    queries = {"team_id": connected_users_team_id,"user_id": connected_user_id}
-                    q = []
-                    for k, v in queries.items():
-                        q.append(f"{k}={v}")
-
-                    if q != []:
-                        url += "?{}".format("&".join(q))
-                    data = {}
-                    print(url)
-                    sender = http_request_with_token(method, url, data, access_token)
-                    
-                    method = "GET"
-                    url = f"{BASEURL}/team/getTeamMemberInfo/"
-                    queries = {"team_id": connected_users_team_id,"user_id": dm_partner_user_id}
-                    q = []
-                    for k, v in queries.items():
-                        q.append(f"{k}={v}")
-
-                    if q != []:
-                        url += "?{}".format("&".join(q))
-                    data = {}
-                    print(url)
-                    receiver = http_request_with_token(method, url, data, access_token)
-                    
-                    # Add initial message
-                    method = "POST"
-                    url = f"{BASEURL}/dm/addMessage/"
-                    data = {
-                        "dm_id": joining_chat_id,
-                        "sender_id": connected_user_id,
-                        "receiver_id": dm_partner_user_id,
-                        "message_body": message_body,
-                    }
-                    print("post body:", data)
-                    print("url:", url)
-                    response = http_request_with_token(method, url, data, access_token)
-                    print(response)
-                    
-                    try:
-                        # TODO: Need to consider the case that the first line 
-                        # (i.e., message_body[0]) is empty but later exists.
-                        content_text = message_body[0]["content"][-1][
-                            "text"
-                        ]
-                    except:
-                        print("In join WS",message_body)
-                        content_text = "Failed to get text..."
-                            
-                    content = {
-                        "wsType": "chat",
-                        "chatId": joining_chat_id,
-                        "messageId": 1,
-                        "chatName": joining_chat_name,
-                        "isDm": is_dm,
-                        "chatType": chat_type,
-                        "dmPartnerUser": receiver,
-                        "isThread": False,
-                        "content": message_body,
-                        "contentText": content_text,
-                        "sender": sender,
-                        "tsSent": get_jst_now_without_millisec_str(),
-                    }
-                    
+                        except:
+                            print("In join WS",message_body)
+                            content_text = "Failed to get text..."
+                                
+                        content = {
+                            "wsType": "chat",
+                            "chatId": joining_chat_id,
+                            "messageId": 1,
+                            "chatName": joining_chat_name,
+                            "isDm": is_dm,
+                            "chatType": chat_type,
+                            "dmPartnerUser": receiver,
+                            "isThread": False,
+                            "content": message_body,
+                            "contentText": content_text,
+                            "sender": sender,
+                            "tsSent": get_jst_now_without_millisec_str(),
+                        }
+                        
+                        join_room(f"dm-{joining_chat_id}")
+                        send_to = f"dm-{joining_chat_id}"
+                        logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
+                        send(content, to=send_to, callback=acknowledge)
+                        
+                    logger.info(f"{connected_user_name} has joined the group `dm-{joining_chat_id}`")
                     join_room(f"dm-{joining_chat_id}")
-                    send(content, to=f"dm-{joining_chat_id}", callback=acknowledge)
-                    
-                logger.info(f"{connected_user_id} has joined the group `dm-{joining_chat_id}`")
-                join_room(f"dm-{joining_chat_id}")
         else:
             # Join GM
             if chat_type == 2:
@@ -286,12 +296,11 @@ def handle_join(data):
                 method = "POST"
                 url = f"{BASEURL}/gm/join/"
                 data = {"gm_id": joining_chat_id, "attendee_id": connected_user_id}
-                print("post body:", data)
                 print("url:", url)
                 response = http_request_with_token(method, url, data, access_token)
                 print(response)
                 
-                logger.info(f"{connected_user_id} has joined the group `gm-{joining_chat_id}`")
+                logger.info(f"{connected_user_name} has joined the group `gm-{joining_chat_id}`")
                 join_room(f"gm-{joining_chat_id}")
             # Join PM(Project)
             else:
@@ -299,12 +308,11 @@ def handle_join(data):
                 method = "POST"
                 url = f"{BASEURL}/project/join/"
                 data = {"team_id": connected_users_team_id,"project_id":joining_chat_id, "attendee_id": connected_user_id}
-                print("post body:", data)
                 print("url:", url)
                 response = http_request_with_token(method, url, data, access_token)
                 print(response)
                 
-                logger.info(f"{connected_user_id} has joined the group `gm-{joining_chat_id}`")
+                logger.info(f"{connected_user_name} has joined the group `gm-{joining_chat_id}`")
                 join_room(f"gm-{joining_chat_id}")
 
 
@@ -348,6 +356,7 @@ def message(data):
     is_dm = data["isDm"]
     chat_type = int(data["chatType"])
     dm_partner_user_id = data["dmPartnerUserId"]
+    system_user_id = data.get("systemUserId", None)
 
     logger.info("Received message from client via socket")
     logger.info(f"Message: {message_body}")
@@ -402,7 +411,6 @@ def message(data):
                     method = "POST"
                     url = f"{BASEURL}/dm/create/"
                     data = {"user_1_id": sender_user_id, "user_2_id": dm_partner_user_id}
-                    print("post body:", data)
                     print("url:", url)
                     response = http_request_with_token(method, url, data, access_token)
                     print(response)
@@ -417,7 +425,6 @@ def message(data):
                 "receiver_id": dm_partner_user_id,
                 "message_body": message_body,
             }
-            print("post body:", data)
             print("url:", url)
             response = http_request_with_token(method, url, data, access_token)
             print(response)
@@ -436,13 +443,17 @@ def message(data):
                     "sender_id": sender_user_id,
                     "message_body": message_body,
                 }
-                print("post body:", data)
                 print("url:", url)
                 response = http_request_with_token(method, url, data, access_token)
                 print(response)
                 message_id = int(response["message_id"])
                 chat_id = dest_cg_id
             elif chat_type == 3:
+                # If `system_user_id` is passed from frontend, the message is coming from system.
+                # Not from actual users.
+                if system_user_id:
+                    sender_user_id = system_user_id
+                    
                 # insert the gm message
                 method = "POST"
                 url = f"{BASEURL}/pm/addMessage/"
@@ -451,7 +462,6 @@ def message(data):
                     "sender_id": sender_user_id,
                     "message_body": message_body,
                 }
-                print("post body:", data)
                 print("url:", url)
                 response = http_request_with_token(method, url, data, access_token)
                 print(response)
@@ -503,6 +513,7 @@ def message(data):
             content = {
                 "wsType": "chat",
                 "chatId": chat_id,
+                "systemUserId": system_user_id,
                 "messageId": int(message_id),
                 "chatName": dest_cg_name,
                 "isDm": is_dm,
@@ -515,8 +526,12 @@ def message(data):
                 "tsSent": extract_ts_without_msec(sent_at),
             }
 
-            logger.info("Broadcasting the following message to everyone")
-            send(content, to=f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}", callback=acknowledge)
+            if chat_type in [1,2]:
+                send_to = f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}"
+            else:
+                send_to = f"prj-{dest_cg_id}"
+            logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
+            send(content, to=send_to, callback=acknowledge)
             logger.info(content)
 
         else:
@@ -545,6 +560,7 @@ def thread_message(data):
     dest_cg_name = data["destCGName"]
     dest_cg_id = int(data["destCGId"])
     task_id = data.get("taskId", None)
+    system_user_id = data.get("systemUserId", None)
 
     logger.info("Received message from client via socket")
     logger.info(f"Thread Id: {thread_id}")
@@ -645,7 +661,7 @@ def thread_message(data):
             logger.debug("Do Nothing")
             content = {"chatId": None}
         else:
-            if is_dm:
+            if chat_type == 1:
                 # API V2 request
                 # insert the message
                 method = "POST"
@@ -659,12 +675,11 @@ def thread_message(data):
                     "message_body": thread_message_body,
                     "task": int(task_id) if task_id else None,
                 }
-                print("post body:", data)
                 print("url:", url)
                 response = http_request_with_token(method, url, data, access_token)
                 print(response)
                 message_id = int(response["thread_message_id"])
-            else:
+            elif chat_type == 2:
                 # API V2 request
                 # insert the message
                 method = "POST"
@@ -677,11 +692,33 @@ def thread_message(data):
                     "message_body": thread_message_body,
                     "task": int(task_id) if task_id else None,
                 }
-                print("post body:", data)
                 print("url:", url)
                 response = http_request_with_token(method, url, data, access_token)
                 print(response)
                 message_id = int(response["thread_message_id"])
+            elif chat_type == 3:
+                if system_user_id:
+                    sender_user_id = system_user_id
+                    # insert the gm message
+                    method = "POST"
+                    url = f"{BASEURL}/pm/addThreadMessage/"
+                    data = {
+                        "project_id": dest_cg_id,
+                        "sender_id": sender_user_id,
+                        "message_body": thread_message_body,
+                    }
+                    print("url:", url)
+                    response = http_request_with_token(method, url, data, access_token)
+                    print(response)
+                    message_id = int(response["message_id"])
+                    chat_id = dest_cg_id
+                else:
+                    logger.error("system_user_id is required to send pm thread message")
+                    emit(
+                        "params_error",
+                        {"message": "system_user_id is required to send pm thread message"},
+                        to=dest_cg_id,
+                    )
 
             if message_id not in [None, -1]:
                 try:
@@ -728,6 +765,7 @@ def thread_message(data):
                 content = {
                     "wsType": "chat",
                     "chatId": dest_cg_id,
+                    "systemUserId": system_user_id,
                     "threadId": int(thread_id),
                     "messageId": message_id,
                     "chatName": chat_group_name,
@@ -746,8 +784,12 @@ def thread_message(data):
 
         logger.info("Broadcasting the following thread message to everyone")
 
-        send(content, to=f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}", callback=acknowledge)
-
+        if chat_type in [1,2]:
+            send_to = f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}"
+        else:
+            send_to = f"prj-{dest_cg_id}"
+        logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
+        send(content, to=send_to, callback=acknowledge)
         logger.info(content)
 
     logger.info("=================================================")
@@ -768,7 +810,6 @@ def task_comment(data):
         "sender_id": connected_user_id,
         "comment_body": data["comment_body"],
     }
-    print("post body:", post_body)
     print("url:", url)
     response = http_request_with_token(method, url, post_body, access_token)
     print(response)
@@ -783,8 +824,9 @@ def task_comment(data):
         "senderId": response["sender"],
     }
 
-    logger.debug(f"`{connected_user_id}` sent to `prj-{data["project_id"]}`")
-    send(response_data, to=f"prj-{data["project_id"]}", callback=acknowledge)
+    send_to = f"prj-{data["project_id"]}"
+    logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
+    send(response_data, to=send_to, callback=acknowledge)
 
 
 if __name__ == "__main__":
