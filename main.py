@@ -168,6 +168,7 @@ def handle_join(data):
         logger.info(f"Attendee Id: {connected_user_id}")
         logger.info(f"is_dm: {is_dm}")
 
+        # Join DM
         if is_dm:
             # if dm doesn't exist, create it.
             if int(joining_chat_id) == -1:
@@ -259,6 +260,7 @@ def handle_join(data):
                         content_text = "Failed to get text..."
                             
                     content = {
+                        "wsType": "chat",
                         "chatId": joining_chat_id,
                         "messageId": 1,
                         "chatName": joining_chat_name,
@@ -278,17 +280,32 @@ def handle_join(data):
                 logger.info(f"{connected_user_id} has joined the group `dm-{joining_chat_id}`")
                 join_room(f"dm-{joining_chat_id}")
         else:
-            # API V2 request
-            method = "POST"
-            url = f"{BASEURL}/gm/join/"
-            data = {"gm_id": joining_chat_id, "attendee_id": connected_user_id}
-            print("post body:", data)
-            print("url:", url)
-            response = http_request_with_token(method, url, data, access_token)
-            print(response)
-            
-            logger.info(f"{connected_user_id} has joined the group `gm-{joining_chat_id}`")
-            join_room(f"gm-{joining_chat_id}")
+            # Join GM
+            if chat_type == 2:
+                # API V2 request
+                method = "POST"
+                url = f"{BASEURL}/gm/join/"
+                data = {"gm_id": joining_chat_id, "attendee_id": connected_user_id}
+                print("post body:", data)
+                print("url:", url)
+                response = http_request_with_token(method, url, data, access_token)
+                print(response)
+                
+                logger.info(f"{connected_user_id} has joined the group `gm-{joining_chat_id}`")
+                join_room(f"gm-{joining_chat_id}")
+            # Join PM(Project)
+            else:
+                # API V2 request
+                method = "POST"
+                url = f"{BASEURL}/project/join/"
+                data = {"team_id": connected_users_team_id,"project_id":joining_chat_id, "attendee_id": connected_user_id}
+                print("post body:", data)
+                print("url:", url)
+                response = http_request_with_token(method, url, data, access_token)
+                print(response)
+                
+                logger.info(f"{connected_user_id} has joined the group `gm-{joining_chat_id}`")
+                join_room(f"gm-{joining_chat_id}")
 
 
     logger.info("=================================================")
@@ -410,12 +427,27 @@ def message(data):
         else:
             if dest_cg_id == -1:
                 logger.error("GM Id is wrong.")
-            else:
+            elif chat_type == 2:
                 # insert the gm message
                 method = "POST"
                 url = f"{BASEURL}/gm/addMessage/"
                 data = {
                     "gm_id": dest_cg_id,
+                    "sender_id": sender_user_id,
+                    "message_body": message_body,
+                }
+                print("post body:", data)
+                print("url:", url)
+                response = http_request_with_token(method, url, data, access_token)
+                print(response)
+                message_id = int(response["message_id"])
+                chat_id = dest_cg_id
+            elif chat_type == 3:
+                # insert the gm message
+                method = "POST"
+                url = f"{BASEURL}/pm/addMessage/"
+                data = {
+                    "project_id": dest_cg_id,
                     "sender_id": sender_user_id,
                     "message_body": message_body,
                 }
@@ -451,21 +483,25 @@ def message(data):
             print(url)
             sender = http_request_with_token(method, url, data, access_token)
             
-            method = "GET"
-            url = f"{BASEURL}/team/getTeamMemberInfo/"
-            queries = {"team_id": team_id,"user_id": dm_partner_user_id}
-            q = []
-            for k, v in queries.items():
-                q.append(f"{k}={v}")
+            if is_dm:
+                method = "GET"
+                url = f"{BASEURL}/team/getTeamMemberInfo/"
+                queries = {"team_id": team_id,"user_id": dm_partner_user_id}
+                q = []
+                for k, v in queries.items():
+                    q.append(f"{k}={v}")
 
-            if q != []:
-                url += "?{}".format("&".join(q))
-            data = {}
-            print(url)
-            receiver = http_request_with_token(method, url, data, access_token)
+                if q != []:
+                    url += "?{}".format("&".join(q))
+                data = {}
+                print(url)
+                receiver = http_request_with_token(method, url, data, access_token)
+            else:
+                receiver = None
             
                     
             content = {
+                "wsType": "chat",
                 "chatId": chat_id,
                 "messageId": int(message_id),
                 "chatName": dest_cg_name,
@@ -672,21 +708,25 @@ def thread_message(data):
                 print(url)
                 sender = http_request_with_token(method, url, data, access_token)
                 
-                method = "GET"
-                url = f"{BASEURL}/team/getTeamMemberInfo/"
-                queries = {"team_id": team_id,"user_id": dm_partner_user_id}
-                q = []
-                for k, v in queries.items():
-                    q.append(f"{k}={v}")
+                if is_dm:
+                    method = "GET"
+                    url = f"{BASEURL}/team/getTeamMemberInfo/"
+                    queries = {"team_id": team_id,"user_id": dm_partner_user_id}
+                    q = []
+                    for k, v in queries.items():
+                        q.append(f"{k}={v}")
 
-                if q != []:
-                    url += "?{}".format("&".join(q))
-                data = {}
-                print(url)
-                receiver = http_request_with_token(method, url, data, access_token)
+                    if q != []:
+                        url += "?{}".format("&".join(q))
+                    data = {}
+                    print(url)
+                    receiver = http_request_with_token(method, url, data, access_token)
+                else:
+                    receiver = None
 
                 
                 content = {
+                    "wsType": "chat",
                     "chatId": dest_cg_id,
                     "threadId": int(thread_id),
                     "messageId": message_id,
@@ -734,6 +774,7 @@ def task_comment(data):
     print(response)
 
     response_data = {
+        "wsType": "task",
         "projectId": data["project_id"],
         "taskId": response["task"],
         "commentId": response["comment_id"],
