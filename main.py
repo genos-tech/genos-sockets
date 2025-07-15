@@ -550,6 +550,8 @@ def thread_message(data):
 
     is_init = bool(data["isInit"])
     root_message_ts_sent = data["rootMessageTSSent"]
+    root_message_sender_id = data.get("rootMessageSenderId", None)
+    root_message_receiver_id = data.get("rootMessageReceiverId", None)
     thread_id = int(data["threadId"])
     is_dm = bool(data["isDm"])
     chat_type = int(data["chatType"])
@@ -570,6 +572,9 @@ def thread_message(data):
     logger.info(f"Receiver name: {dest_cg_name}")
     logger.info(f"Receiver Id: {dm_partner_user_id}")
     logger.info(f"is_dm: {is_dm}")
+    logger.info(f"root_message_ts_sent: {root_message_ts_sent}")
+    logger.info(f"root_message_sender_id: {root_message_sender_id}")
+    logger.info(f"root_message_receiver_id: {root_message_receiver_id}")
     logger.info(f"Is Init message: {is_init}")
     logger.info(f"{sender_user_name} said: {thread_message_body} (sent to {dm_partner_user_id})")
 
@@ -605,6 +610,8 @@ def thread_message(data):
 
         if is_init:
             sent_at = root_message_ts_sent
+            sender_user_id = root_message_sender_id
+            receiver_user_id = root_message_receiver_id
             if is_dm:
                 # API V2 request
                 method = "GET"
@@ -622,7 +629,6 @@ def thread_message(data):
                 print(url)
                 response = http_request_with_token(method, url, data, access_token)
                 res = response["dm_thread_exists"]
-                print("DM thread message inserted:", response)
             else:
                 # API V2 request
                 method = "GET"
@@ -641,7 +647,6 @@ def thread_message(data):
                 print(url)
                 response = http_request_with_token(method, url, data, access_token)
                 res = response["gm_thread_exists"]
-                print("GM thread message inserted:", response)
 
             # If a thead exists already, do nothing.
             if res:
@@ -649,6 +654,7 @@ def thread_message(data):
 
         else:
             sent_at = get_jst_now_millisec_str()
+            receiver_user_id = dm_partner_user_id
 
         if is_dm:
             chat_group_name = (
@@ -671,12 +677,16 @@ def thread_message(data):
                     "thread_id": thread_id,
                     "parent_message_id": thread_id,
                     "sender_id": sender_user_id,
-                    "receiver_id": dm_partner_user_id,
+                    "receiver_id": receiver_user_id,
                     "message_body": thread_message_body,
                     "task": int(task_id) if task_id else None,
                 }
+                if is_init:
+                    data["ts_sent"] = root_message_ts_sent
+                    
                 print("url:", url)
                 response = http_request_with_token(method, url, data, access_token)
+                print("DM thread added")
                 print(response)
                 message_id = int(response["thread_message_id"])
             elif chat_type == 2:
@@ -692,6 +702,9 @@ def thread_message(data):
                     "message_body": thread_message_body,
                     "task": int(task_id) if task_id else None,
                 }
+                if is_init:
+                    data["ts_sent"] = root_message_ts_sent
+                    
                 print("url:", url)
                 response = http_request_with_token(method, url, data, access_token)
                 print(response)
@@ -699,26 +712,24 @@ def thread_message(data):
             elif chat_type == 3:
                 if system_user_id:
                     sender_user_id = system_user_id
-                    # insert the gm message
-                    method = "POST"
-                    url = f"{BASEURL}/pm/addThreadMessage/"
-                    data = {
-                        "project_id": dest_cg_id,
-                        "sender_id": sender_user_id,
-                        "message_body": thread_message_body,
-                    }
-                    print("url:", url)
-                    response = http_request_with_token(method, url, data, access_token)
-                    print(response)
-                    message_id = int(response["message_id"])
-                    chat_id = dest_cg_id
-                else:
-                    logger.error("system_user_id is required to send pm thread message")
-                    emit(
-                        "params_error",
-                        {"message": "system_user_id is required to send pm thread message"},
-                        to=dest_cg_id,
-                    )
+                # insert the pm thread message
+                method = "POST"
+                url = f"{BASEURL}/pm/addThreadMessage/"
+                data = {
+                    "project_id": dest_cg_id,
+                    "thread_id": thread_id,
+                    "parent_message_id": thread_id,
+                    "sender_id": sender_user_id,
+                    "message_body": thread_message_body,
+                    "task": int(task_id) if task_id else None,
+                }
+                if is_init:
+                    data["ts_sent"] = root_message_ts_sent
+                    
+                print("url:", url)
+                response = http_request_with_token(method, url, data, access_token)
+                print(response)
+                message_id = int(response["thread_message_id"])
 
             if message_id not in [None, -1]:
                 try:
