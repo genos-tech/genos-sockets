@@ -54,6 +54,7 @@ def connect():
             {"message": "Authorization token is missing or invalid"},
         )
     else:
+        logger.info(f"Connected team_id: {team_id}")
         logger.info(f"Connected user name: {connected_user_name}")
         logger.info(f"Connected user Id: {connected_user_id}")
 
@@ -167,6 +168,7 @@ def handle_join(data):
         )
         logger.error("Authorization token is missing or invalid")
     else:
+        logger.info(f"Team Id: {connected_users_team_id}")
         logger.info(f"Joining to (Id): {joining_chat_id}")
         logger.info(f"Joining to (name): {joining_chat_name}")
         logger.info(f"Attendee Id: {connected_user_id}")
@@ -187,6 +189,7 @@ def handle_join(data):
                     method = "GET"
                     url = f"{BASEURL}/dm/checkExistence/"
                     queries = {
+                        "team_id": connected_users_team_id,
                         "user_1_id": connected_user_id,
                         "user_2_id": dm_partner_user_id,
                     }
@@ -200,13 +203,13 @@ def handle_join(data):
                     response = http_request_with_token(method, url, data, access_token)
                     print(response)
 
-                    if response.get("dm_exists", None):
-                        joining_chat_id = response["dm_id"]
+                    if response.get("dm_exists", None) == None:
+                        print("[ERROR]:",response)
                     else:
                         # Create DM
                         method = "POST"
                         url = f"{BASEURL}/dm/create/"
-                        data = {"user_1_id": connected_user_id, "user_2_id": dm_partner_user_id}
+                        data = {"team": connected_users_team_id, "user_1_id": connected_user_id, "user_2_id": dm_partner_user_id}
                         print("url:", url)
                         response = http_request_with_token(method, url, data, access_token)
                         print(response)
@@ -391,6 +394,7 @@ def message(data):
                 method = "GET"
                 url = f"{BASEURL}/dm/checkExistence/"
                 queries = {
+                    "team_id": team_id,
                     "user_1_id": sender_user_id,
                     "user_2_id": dm_partner_user_id,
                 }
@@ -404,32 +408,34 @@ def message(data):
                 response = http_request_with_token(method, url, data, access_token)
                 print(response)
 
-                if response.get("dm_exists", None):
-                    dest_cg_id = response["dm_id"]
+                if response.get("dm_exists", None) == None:
+                    print("[ERROR]:",response)
+                    dest_cg_id=None
                 else:
                     # Create DM
                     method = "POST"
                     url = f"{BASEURL}/dm/create/"
-                    data = {"user_1_id": sender_user_id, "user_2_id": dm_partner_user_id}
+                    data = {"team": team_id, "user_1_id": sender_user_id, "user_2_id": dm_partner_user_id}
                     print("url:", url)
                     response = http_request_with_token(method, url, data, access_token)
                     print(response)
                     dest_cg_id = int(response["dm_id"])
 
-            # insert the dm message
-            method = "POST"
-            url = f"{BASEURL}/dm/addMessage/"
-            data = {
-                "dm_id": dest_cg_id,
-                "sender_id": sender_user_id,
-                "receiver_id": dm_partner_user_id,
-                "message_body": message_body,
-            }
-            print("url:", url)
-            response = http_request_with_token(method, url, data, access_token)
-            print(response)
-            message_id = int(response["message_id"])
-            chat_id = dest_cg_id
+            if dest_cg_id:
+                # insert the dm message
+                method = "POST"
+                url = f"{BASEURL}/dm/addMessage/"
+                data = {
+                    "dm_id": dest_cg_id,
+                    "sender_id": sender_user_id,
+                    "receiver_id": dm_partner_user_id,
+                    "message_body": message_body,
+                }
+                print("url:", url)
+                response = http_request_with_token(method, url, data, access_token)
+                print(response)
+                message_id = int(response["message_id"])
+                chat_id = dest_cg_id
 
         else:
             if dest_cg_id == -1:
