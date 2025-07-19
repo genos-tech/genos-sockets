@@ -306,7 +306,7 @@ def handle_join(data):
                 logger.info(f"{connected_user_name} has joined the group `gm-{joining_chat_id}`")
                 join_room(f"gm-{joining_chat_id}")
             # Join PM(Project)
-            else:
+            elif chat_type == 3:
                 # API V2 request
                 method = "POST"
                 url = f"{BASEURL}/project/join/"
@@ -317,6 +317,8 @@ def handle_join(data):
                 
                 logger.info(f"{connected_user_name} has joined the group `gm-{joining_chat_id}`")
                 join_room(f"gm-{joining_chat_id}")
+            else:
+                print("Unexpected chatType:",chat_type)
 
 
     logger.info("=================================================")
