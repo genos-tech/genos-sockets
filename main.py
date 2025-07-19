@@ -282,6 +282,7 @@ def handle_join(data):
                             "content": message_body,
                             "contentText": content_text,
                             "sender": sender,
+                            "taskId": None,
                             "tsSent": get_jst_now_without_millisec_str(),
                         }
                         
@@ -306,7 +307,7 @@ def handle_join(data):
                 logger.info(f"{connected_user_name} has joined the group `gm-{joining_chat_id}`")
                 join_room(f"gm-{joining_chat_id}")
             # Join PM(Project)
-            else:
+            elif chat_type == 3:
                 # API V2 request
                 method = "POST"
                 url = f"{BASEURL}/project/join/"
@@ -317,6 +318,8 @@ def handle_join(data):
                 
                 logger.info(f"{connected_user_name} has joined the group `gm-{joining_chat_id}`")
                 join_room(f"gm-{joining_chat_id}")
+            else:
+                print("Unexpected chatType:",chat_type)
 
 
     logger.info("=================================================")
@@ -359,7 +362,8 @@ def message(data):
     is_dm = data["isDm"]
     chat_type = int(data["chatType"])
     dm_partner_user_id = data["dmPartnerUserId"]
-    system_user_id = data.get("systemUserId", None)
+    task_id = data["taskId"]
+    system_user_id = data["systemUserId"]
 
     logger.info("Received message from client via socket")
     logger.info(f"Message: {message_body}")
@@ -460,6 +464,9 @@ def message(data):
                 if system_user_id:
                     sender_user_id = system_user_id
                     
+                if task_id == None:
+                    print("[ERROR] task_id not found")
+                    
                 # insert the gm message
                 method = "POST"
                 url = f"{BASEURL}/pm/addMessage/"
@@ -467,6 +474,7 @@ def message(data):
                     "project_id": dest_cg_id,
                     "sender_id": sender_user_id,
                     "message_body": message_body,
+                    "task_id": task_id,
                 }
                 print("url:", url)
                 response = http_request_with_token(method, url, data, access_token)
@@ -529,6 +537,7 @@ def message(data):
                 "content": message_body,
                 "contentText": content_text,
                 "sender": sender,
+                "taskId": int(task_id) if task_id else None,
                 "tsSent": extract_ts_without_msec(sent_at),
             }
 
@@ -567,8 +576,8 @@ def thread_message(data):
     sender_user_name = data["senderName"]
     dest_cg_name = data["destCGName"]
     dest_cg_id = int(data["destCGId"])
-    task_id = data.get("taskId", None)
-    system_user_id = data.get("systemUserId", None)
+    task_id = data["task_id"]
+    system_user_id = data["systemUserId"]
 
     logger.info("Received message from client via socket")
     logger.info(f"Thread Id: {thread_id}")
