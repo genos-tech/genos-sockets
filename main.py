@@ -363,8 +363,7 @@ def message(data):
     chat_type = int(data["chatType"])
     dm_partner_user_id = data["dmPartnerUserId"]
     task_id = data["taskId"]
-    print("task_id:",task_id)
-    system_user_id = data.get("systemUserId", None)
+    system_user_id = data["systemUserId"]
 
     logger.info("Received message from client via socket")
     logger.info(f"Message: {message_body}")
@@ -577,8 +576,8 @@ def thread_message(data):
     sender_user_name = data["senderName"]
     dest_cg_name = data["destCGName"]
     dest_cg_id = int(data["destCGId"])
-    task_id = data.get("taskId", None)
-    system_user_id = data.get("systemUserId", None)
+    task_id = data["task_id"]
+    system_user_id = data["systemUserId"]
 
     logger.info("Received message from client via socket")
     logger.info(f"Thread Id: {thread_id}")
