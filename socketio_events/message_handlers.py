@@ -178,7 +178,6 @@ def register_message_events(socketio):
                                 "message_body": message_body,
                             },
                         )
-                        print("response:", response)
                         message_id = int(response["message_id"])
 
             if message_id not in [None, -1]:

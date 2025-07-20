@@ -91,7 +91,7 @@ def register_thread_message_events(socketio):
                 sent_at = root_message_ts_sent
                 sender_user_id = root_message_sender_id
                 receiver_user_id = root_message_receiver_id
-                if is_dm:
+                if chat_type == 1:
                     # Check DM thread existence
                     response = http_request_with_token(
                         access_token=access_token,
@@ -100,7 +100,7 @@ def register_thread_message_events(socketio):
                         queries={"dm_id": dest_cg_id, "thread_id": thread_id},
                     )
                     res = response["dm_thread_exists"]
-                else:
+                elif chat_type == 2:
                     # Check GM thread existence
                     response = http_request_with_token(
                         access_token=access_token,
@@ -109,6 +109,15 @@ def register_thread_message_events(socketio):
                         queries={"gm_id": dest_cg_id, "thread_id": thread_id},
                     )
                     res = response["gm_thread_exists"]
+                elif chat_type == 3:
+                    # Check PM thread existence
+                    response = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="pm/checkThreadExistence/",
+                        queries={"project_id": dest_cg_id, "thread_id": thread_id},
+                    )
+                    res = response["pm_thread_exists"]
 
                 # If a thead exists already, do nothing.
                 if res:
@@ -190,7 +199,7 @@ def register_thread_message_events(socketio):
                             "parent_message_id": thread_id,
                             "sender_id": sender_user_id,
                             "message_body": thread_message_body,
-                            "task": int(task_id) if task_id else None,
+                            "task_id": int(task_id) if task_id else None,
                         }
 
                         if is_init:
@@ -204,6 +213,7 @@ def register_thread_message_events(socketio):
                         )
 
                         message_id = int(response["thread_message_id"])
+                        thread_id = int(response["thread_id"])
 
                 if message_id not in [None, -1]:
                     try:
