@@ -8,7 +8,8 @@ from flask_socketio import join_room, emit
 from flask import request
 
 from utils.custom_logger import CustomLogger
-from utils.djnago_backend_api import BASEURL, http_request_with_token
+from utils.djnago_api import methodType, http_request_with_token
+
 
 logger = CustomLogger.setup_logger()
 
@@ -17,7 +18,7 @@ def register_connect_events(socketio):
     @socketio.on("connect")
     def handle_connect():
         logger.info("============== New WS Connection ==============")
-
+        print("request.args:", request.args)
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
@@ -29,26 +30,15 @@ def register_connect_events(socketio):
                 {"message": "Authorization token is missing or invalid"},
             )
         else:
-            logger.info(f"Connected team_id: {team_id}")
-            logger.info(f"Connected user name: {connected_user_name}")
-            logger.info(f"Connected user Id: {connected_user_id}")
-
             if connected_user_name not in ["", "null", None]:
                 try:
                     # API V2 request
-                    method = "GET"
-                    url = f"{BASEURL}/dm/getAllMyDMIds/"
+                    method = methodType.GET
+                    url = "dm/getAllMyDMIds/"
                     queries = {"user_id": connected_user_id}
-                    q = []
-                    for k, v in queries.items():
-                        q.append(f"{k}={v}")
-
-                    if q != []:
-                        url += "?{}".format("&".join(q))
-                    data = {}
-                    print(url)
-                    response = http_request_with_token(method, url, data, access_token)
-                    print(response)
+                    response = http_request_with_token(
+                        access_token=access_token, method=method, url=url, queries=queries
+                    )
                     my_dms = response["dm_ids"]
 
                     for dm in my_dms:
@@ -56,19 +46,12 @@ def register_connect_events(socketio):
                         join_room(f"dm-{dm}")
 
                     # API V2 request
-                    method = "GET"
-                    url = f"{BASEURL}/gm/getAllMyGMIds/"
+                    method = methodType.GET
+                    url = "gm/getAllMyGMIds/"
                     queries = {"attendee_id": connected_user_id}
-                    q = []
-                    for k, v in queries.items():
-                        q.append(f"{k}={v}")
-
-                    if q != []:
-                        url += "?{}".format("&".join(q))
-                    data = {}
-                    print(url)
-                    response = http_request_with_token(method, url, data, access_token)
-                    print(response)
+                    response = http_request_with_token(
+                        access_token=access_token, method=method, url=url, queries=queries
+                    )
                     my_chat_groups = response["gm_ids"]
 
                     for cg in my_chat_groups:
@@ -76,19 +59,12 @@ def register_connect_events(socketio):
                         join_room(f"gm-{cg}")
 
                     # API V2 request
-                    method = "GET"
-                    url = f"{BASEURL}/project/getTeamProjects/"
+                    method = methodType.GET
+                    url = "project/getTeamProjects/"
                     queries = {"attendee_id": connected_user_id, "team_id": team_id}
-                    q = []
-                    for k, v in queries.items():
-                        q.append(f"{k}={v}")
-
-                    if q != []:
-                        url += "?{}".format("&".join(q))
-                    data = {}
-                    print(url)
-                    response = http_request_with_token(method, url, data, access_token)
-                    print(response)
+                    response = http_request_with_token(
+                        access_token=access_token, method=method, url=url, queries=queries
+                    )
 
                     for project in response:
                         if "projectId" in project:

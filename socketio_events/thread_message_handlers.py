@@ -5,6 +5,7 @@ sys.path.append("..")
 from flask_socketio import emit
 from flask_socketio import send, emit
 from flask import request
+from pprint import pprint
 
 from utils.common import (
     get_jst_now_millisec_str,
@@ -12,7 +13,8 @@ from utils.common import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from utils.djnago_backend_api import BASEURL, http_request_with_token
+from utils.djnago_api import methodType, http_request_with_token
+
 
 logger = CustomLogger.setup_logger()
 
@@ -21,6 +23,10 @@ def register_thread_message_events(socketio):
     @socketio.on("thread_message")
     def handle_thread_message(data):
         logger.info("================ Receive Thread Message ================")
+        print("request.args:")
+        pprint(request.args)
+        print("data:")
+        pprint(data)
 
         team_id = request.args.get("teamId")
         connected_user_name = request.args.get("userName")
@@ -45,22 +51,6 @@ def register_thread_message_events(socketio):
         dest_cg_id = int(data["destCGId"])
         task_id = data["taskId"]
         system_user_id = data["systemUserId"]
-
-        logger.info("Received message from client via socket")
-        logger.info(f"Thread Id: {thread_id}")
-        logger.info(f"Thread message: {thread_message_body}")
-        logger.info(f"Sender name: {sender_user_name}")
-        logger.info(f"Sender Id: {sender_user_id}")
-        logger.info(f"Receiver name: {dest_cg_name}")
-        logger.info(f"Receiver Id: {dm_partner_user_id}")
-        logger.info(f"is_dm: {is_dm}")
-        logger.info(f"root_message_ts_sent: {root_message_ts_sent}")
-        logger.info(f"root_message_sender_id: {root_message_sender_id}")
-        logger.info(f"root_message_receiver_id: {root_message_receiver_id}")
-        logger.info(f"Is Init message: {is_init}")
-        logger.info(
-            f"{sender_user_name} said: {thread_message_body} (sent to {dm_partner_user_id})"
-        )
 
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
@@ -100,38 +90,21 @@ def register_thread_message_events(socketio):
                 receiver_user_id = root_message_receiver_id
                 if is_dm:
                     # API V2 request
-                    method = "GET"
-                    url = f"{BASEURL}/dm/checkThreadExistence/"
-                    queries = {
-                        "dm_id": dest_cg_id,
-                        "thread_id": thread_id,
-                    }
-                    q = []
-                    for k, v in queries.items():
-                        q.append(f"{k}={v}")
-                    if q != []:
-                        url += "?{}".format("&".join(q))
-                    data = {}
-                    print(url)
-                    response = http_request_with_token(method, url, data, access_token)
+                    method = methodType.GET
+                    url = "dm/checkThreadExistence/"
+                    queries = {"dm_id": dest_cg_id, "thread_id": thread_id}
+                    response = http_request_with_token(
+                        access_token=access_token, method=method, url=url, queries=queries
+                    )
                     res = response["dm_thread_exists"]
                 else:
                     # API V2 request
-                    method = "GET"
-                    url = f"{BASEURL}/gm/checkThreadExistence/"
-                    queries = {
-                        "gm_id": dest_cg_id,
-                        "thread_id": thread_id,
-                    }
-                    q = []
-                    for k, v in queries.items():
-                        q.append(f"{k}={v}")
-
-                    if q != []:
-                        url += "?{}".format("&".join(q))
-                    data = {}
-                    print(url)
-                    response = http_request_with_token(method, url, data, access_token)
+                    method = methodType.GET
+                    url = "gm/checkThreadExistence/"
+                    queries = {"gm_id": dest_cg_id, "thread_id": thread_id}
+                    response = http_request_with_token(
+                        access_token=access_token, method=method, url=url, queries=queries
+                    )
                     res = response["gm_thread_exists"]
 
                 # If a thead exists already, do nothing.
@@ -156,8 +129,8 @@ def register_thread_message_events(socketio):
                 if chat_type == 1:
                     # API V2 request
                     # insert the message
-                    method = "POST"
-                    url = f"{BASEURL}/dm/addThreadMessage/"
+                    method = methodType.POST
+                    url = "dm/addThreadMessage/"
                     data = {
                         "dm_id": dest_cg_id,
                         "thread_id": thread_id,
@@ -170,16 +143,13 @@ def register_thread_message_events(socketio):
                     if is_init:
                         data["ts_sent"] = root_message_ts_sent
 
-                    print("url:", url)
-                    response = http_request_with_token(method, url, data, access_token)
-                    print("DM thread added")
-                    print(response)
+                    response = http_request_with_token(
+                        access_token=access_token, method=method, url=url, data=data
+                    )
                     message_id = int(response["thread_message_id"])
                 elif chat_type == 2:
-                    # API V2 request
-                    # insert the message
-                    method = "POST"
-                    url = f"{BASEURL}/gm/addThreadMessage/"
+                    method = methodType.POST
+                    url = "gm/addThreadMessage/"
                     data = {
                         "gm_id": dest_cg_id,
                         "thread_id": thread_id,
@@ -191,16 +161,16 @@ def register_thread_message_events(socketio):
                     if is_init:
                         data["ts_sent"] = root_message_ts_sent
 
-                    print("url:", url)
-                    response = http_request_with_token(method, url, data, access_token)
-                    print(response)
+                    response = http_request_with_token(
+                        access_token=access_token, method=method, url=url, data=data
+                    )
                     message_id = int(response["thread_message_id"])
                 elif chat_type == 3:
                     if system_user_id:
                         sender_user_id = system_user_id
                     # insert the pm thread message
-                    method = "POST"
-                    url = f"{BASEURL}/pm/singleThreadMessage/"
+                    method = methodType.POST
+                    url = "pm/singleThreadMessage/"
                     data = {
                         "project_id": dest_cg_id,
                         "thread_id": thread_id,
@@ -212,9 +182,9 @@ def register_thread_message_events(socketio):
                     if is_init:
                         data["ts_sent"] = root_message_ts_sent
 
-                    print("url:", url)
-                    response = http_request_with_token(method, url, data, access_token)
-                    print(response)
+                    response = http_request_with_token(
+                        access_token=access_token, method=method, url=url, data=data
+                    )
                     message_id = int(response["thread_message_id"])
 
                 if message_id not in [None, -1]:
@@ -227,32 +197,20 @@ def register_thread_message_events(socketio):
                         content_text = "Failed to get text..."
 
                     # Get user info
-                    method = "GET"
-                    url = f"{BASEURL}/team/getTeamMemberInfo/"
+                    method = methodType.GET
+                    url = "team/getTeamMemberInfo/"
                     queries = {"team_id": team_id, "user_id": sender_user_id}
-                    q = []
-                    for k, v in queries.items():
-                        q.append(f"{k}={v}")
-
-                    if q != []:
-                        url += "?{}".format("&".join(q))
-                    data = {}
-                    print(url)
-                    sender = http_request_with_token(method, url, data, access_token)
+                    sender = http_request_with_token(
+                        access_token=access_token, method=method, url=url, queries=queries
+                    )
 
                     if is_dm:
-                        method = "GET"
-                        url = f"{BASEURL}/team/getTeamMemberInfo/"
+                        method = methodType.GET
+                        url = "team/getTeamMemberInfo/"
                         queries = {"team_id": team_id, "user_id": dm_partner_user_id}
-                        q = []
-                        for k, v in queries.items():
-                            q.append(f"{k}={v}")
-
-                        if q != []:
-                            url += "?{}".format("&".join(q))
-                        data = {}
-                        print(url)
-                        receiver = http_request_with_token(method, url, data, access_token)
+                        receiver = http_request_with_token(
+                            access_token=access_token, method=method, url=url, queries=queries
+                        )
                     else:
                         receiver = None
 
