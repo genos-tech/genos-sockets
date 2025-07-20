@@ -283,6 +283,7 @@ def handle_join(data):
                             "contentText": content_text,
                             "sender": sender,
                             "taskId": None,
+                            "taskStatus": None,
                             "tsSent": get_jst_now_without_millisec_str(),
                         }
                         
@@ -363,6 +364,7 @@ def message(data):
     chat_type = int(data["chatType"])
     dm_partner_user_id = data["dmPartnerUserId"]
     task_id = data["taskId"]
+    task_status = data["taskStatus"]
     system_user_id = data["systemUserId"]
 
     logger.info("Received message from client via socket")
@@ -538,6 +540,7 @@ def message(data):
                 "contentText": content_text,
                 "sender": sender,
                 "taskId": int(task_id) if task_id else None,
+                "taskStatus": int(task_status) if task_status else None,
                 "tsSent": extract_ts_without_msec(sent_at),
             }
 
@@ -576,7 +579,7 @@ def thread_message(data):
     sender_user_name = data["senderName"]
     dest_cg_name = data["destCGName"]
     dest_cg_id = int(data["destCGId"])
-    task_id = data["task_id"]
+    task_id = data["taskId"]
     system_user_id = data["systemUserId"]
 
     logger.info("Received message from client via socket")
@@ -803,6 +806,7 @@ def thread_message(data):
                     "contentText": content_text,
                     "sender":sender,
                     "taskId": int(task_id) if task_id else None,
+                    "taskStatus": None,
                     "tsSent": extract_ts_without_msec(sent_at),
                 }
             else:
