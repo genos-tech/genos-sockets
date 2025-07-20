@@ -1,0 +1,40 @@
+from flask import Flask, session
+from flask_socketio import SocketIO
+from flask_cors import CORS
+from flask_jwt_extended import JWTManager
+
+from config.config import Config
+from utils.custom_logger import CustomLogger
+from socketio_events.connect_handlers import register_connect_events
+from socketio_events.disconnect_handlers import register_disconnect_events
+from socketio_events.join_handlers import register_join_events
+from socketio_events.message_handlers import register_message_events
+from socketio_events.task_comment_handlers import register_task_comment_events
+from socketio_events.thread_message_handlers import register_thread_message_events
+
+logger = CustomLogger.setup_logger()
+
+app = Flask(__name__)
+app.config.from_object(Config)
+
+socketio = SocketIO(app, cors_allowed_origins=Config.CORS_ORIGINS, manage_session=True)
+jwt = JWTManager(app)
+CORS(app, responses={r"/*": {"origins": "*"}}, supports_credentials=True)
+
+
+@app.before_request
+def make_session_permanent():
+    # REF: https://msiz07-flask-docs-ja.readthedocs.io/ja/latest/config.html#PERMANENT_SESSION_LIFETIME
+    session.permanent = True
+
+
+# Register socket handlers
+register_connect_events(socketio)
+register_disconnect_events(socketio)
+register_join_events(socketio)
+register_message_events(socketio)
+register_task_comment_events(socketio)
+register_thread_message_events(socketio)
+
+if __name__ == "__main__":
+    socketio.run(app, debug=True, port=8889, host="0.0.0.0")

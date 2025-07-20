@@ -12,23 +12,22 @@ class JSTFormatter(logging.Formatter):
 
 
 class CustomLogger:
-    # Configure logging
     @staticmethod
     def setup_logger():
         logger = logging.getLogger("my_logger")
-        logger.setLevel(logging.DEBUG)  # Set log level
+        logger.setLevel(logging.DEBUG)
 
-        # Create console handler
-        ch = logging.StreamHandler()
-        ch.setLevel(logging.DEBUG)
+        # Avoid adding multiple handlers
+        if not logger.handlers:
+            ch = logging.StreamHandler()
+            ch.setLevel(logging.DEBUG)
 
-        # Create formatter with JST time
-        formatter = JSTFormatter(
-            "[%(asctime)s] %(levelname)s: %(message)s", "%Y-%m-%d %H:%M:%S %Z"
-        )
-        ch.setFormatter(formatter)
+            formatter = JSTFormatter(
+                "[%(asctime)s] %(levelname)s: %(message)s", "%Y-%m-%d %H:%M:%S %Z"
+            )
+            ch.setFormatter(formatter)
 
-        logger.addHandler(ch)
+            logger.addHandler(ch)
 
         return logger
 
