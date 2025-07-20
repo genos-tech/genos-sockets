@@ -469,7 +469,7 @@ def message(data):
                     
                 # insert the gm message
                 method = "POST"
-                url = f"{BASEURL}/pm/addMessage/"
+                url = f"{BASEURL}/pm/singleMessage/"
                 data = {
                     "project_id": dest_cg_id,
                     "sender_id": sender_user_id,
@@ -565,9 +565,9 @@ def thread_message(data):
 
     is_init = bool(data["isInit"])
     root_message_ts_sent = data["rootMessageTSSent"]
-    root_message_sender_id = data.get("rootMessageSenderId", None)
-    root_message_receiver_id = data.get("rootMessageReceiverId", None)
-    thread_id = int(data["threadId"])
+    root_message_sender_id = data["rootMessageSenderId"] if data["rootMessageSenderId"] else None
+    root_message_receiver_id = data["rootMessageReceiverId"] if data["rootMessageReceiverId"] else None
+    thread_id = int(data["threadId"]) if data["threadId"] else None
     is_dm = bool(data["isDm"])
     chat_type = int(data["chatType"])
     dm_partner_user_id = data["dmPartnerUserId"]
@@ -729,7 +729,7 @@ def thread_message(data):
                     sender_user_id = system_user_id
                 # insert the pm thread message
                 method = "POST"
-                url = f"{BASEURL}/pm/addThreadMessage/"
+                url = f"{BASEURL}/pm/singleThreadMessage/"
                 data = {
                     "project_id": dest_cg_id,
                     "thread_id": thread_id,
