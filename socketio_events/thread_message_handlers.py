@@ -53,6 +53,8 @@ def register_thread_message_events(socketio):
         task_id = data["taskId"]
         system_user_id = data["systemUserId"]
 
+        message_id_for_put_method = data["messageIdForPut"]
+
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
             emit(
@@ -262,6 +264,6 @@ def register_thread_message_events(socketio):
 
             logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
             send(content, to=send_to, callback=acknowledge)
-            logger.info(content)
+            pprint(content)
 
         logger.info("=================================================")

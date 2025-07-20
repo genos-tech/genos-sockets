@@ -44,6 +44,8 @@ def register_message_events(socketio):
         task_status = data["taskStatus"]
         system_user_id = data["systemUserId"]
 
+        message_id_for_put_method = data["messageIdForPut"]
+
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
             emit(
@@ -136,7 +138,7 @@ def register_message_events(socketio):
                         message_id = int(response["message_id"])
                         chat_id = dest_cg_id
                 elif chat_type == 3:
-                    # If `system_user_id` is passed from frontend, the message is coming from system.
+                    # If `system_user_id` is passed from frontend, a message is coming from system.
                     # Not from actual users.
                     if system_user_id:
                         sender_user_id = system_user_id
@@ -146,8 +148,10 @@ def register_message_events(socketio):
                         emit("param_error", {"message": error_msg})
                         logger.error(error_msg)
 
+                    chat_id = dest_cg_id
+
                     if method_type == methodType.POST.value:
-                        # insert the gm message
+                        # insert a pm message
                         response = http_request_with_token(
                             access_token=access_token,
                             method=methodType.POST,
@@ -160,7 +164,22 @@ def register_message_events(socketio):
                             },
                         )
                         message_id = int(response["message_id"])
-                        chat_id = dest_cg_id
+
+                    elif method_type == methodType.PUT.value:
+                        # Update a pm message
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.PUT,
+                            url="pm/singleMessage/",
+                            data={
+                                "project_id": dest_cg_id,
+                                "task_id": task_id,
+                                "message_id": message_id_for_put_method,
+                                "message_body": message_body,
+                            },
+                        )
+                        print("response:", response)
+                        message_id = int(response["message_id"])
 
             if message_id not in [None, -1]:
                 try:
@@ -201,7 +220,7 @@ def register_message_events(socketio):
                     "contentText": content_text,
                     "sender": sender,
                     "taskId": int(task_id) if task_id else None,
-                    "taskStatus": int(task_status) if task_status else None,
+                    "taskStatus": task_status if task_status else None,
                     "tsSent": extract_ts_without_msec(sent_at),
                 }
 
@@ -212,7 +231,7 @@ def register_message_events(socketio):
 
                 logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
                 send(content, to=send_to, callback=acknowledge)
-                logger.info(content)
+                pprint(content)
 
             else:
                 logger.warning("No message broadcasted")
