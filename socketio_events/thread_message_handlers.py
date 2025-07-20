@@ -13,7 +13,7 @@ from utils.common import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from utils.djnago_api import methodType, http_request_with_token
+from django_request_handlers.main_handler import methodType, http_request_with_token
 
 
 logger = CustomLogger.setup_logger()
@@ -89,21 +89,21 @@ def register_thread_message_events(socketio):
                 sender_user_id = root_message_sender_id
                 receiver_user_id = root_message_receiver_id
                 if is_dm:
-                    # API V2 request
-                    method = methodType.GET
-                    url = "dm/checkThreadExistence/"
-                    queries = {"dm_id": dest_cg_id, "thread_id": thread_id}
+                    # Check DM thread existence
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, queries=queries
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="dm/checkThreadExistence/",
+                        queries={"dm_id": dest_cg_id, "thread_id": thread_id},
                     )
                     res = response["dm_thread_exists"]
                 else:
-                    # API V2 request
-                    method = methodType.GET
-                    url = "gm/checkThreadExistence/"
-                    queries = {"gm_id": dest_cg_id, "thread_id": thread_id}
+                    # Check GM thread existence
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, queries=queries
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="gm/checkThreadExistence/",
+                        queries={"gm_id": dest_cg_id, "thread_id": thread_id},
                     )
                     res = response["gm_thread_exists"]
 
@@ -127,10 +127,7 @@ def register_thread_message_events(socketio):
                 content = {"chatId": None}
             else:
                 if chat_type == 1:
-                    # API V2 request
-                    # insert the message
-                    method = methodType.POST
-                    url = "dm/addThreadMessage/"
+                    # insert a dm thread message
                     data = {
                         "dm_id": dest_cg_id,
                         "thread_id": thread_id,
@@ -140,16 +137,21 @@ def register_thread_message_events(socketio):
                         "message_body": thread_message_body,
                         "task": int(task_id) if task_id else None,
                     }
+
                     if is_init:
                         data["ts_sent"] = root_message_ts_sent
 
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, data=data
+                        access_token=access_token,
+                        method=methodType.POST,
+                        url="dm/addThreadMessage/",
+                        data=data,
                     )
+
                     message_id = int(response["thread_message_id"])
+
                 elif chat_type == 2:
-                    method = methodType.POST
-                    url = "gm/addThreadMessage/"
+                    # insert a gm thread message
                     data = {
                         "gm_id": dest_cg_id,
                         "thread_id": thread_id,
@@ -158,19 +160,24 @@ def register_thread_message_events(socketio):
                         "message_body": thread_message_body,
                         "task": int(task_id) if task_id else None,
                     }
+
                     if is_init:
                         data["ts_sent"] = root_message_ts_sent
 
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, data=data
+                        access_token=access_token,
+                        method=methodType.POST,
+                        url="gm/addThreadMessage/",
+                        data=data,
                     )
+
                     message_id = int(response["thread_message_id"])
+
                 elif chat_type == 3:
                     if system_user_id:
                         sender_user_id = system_user_id
-                    # insert the pm thread message
-                    method = methodType.POST
-                    url = "pm/singleThreadMessage/"
+
+                    # insert a pm thread message
                     data = {
                         "project_id": dest_cg_id,
                         "thread_id": thread_id,
@@ -179,37 +186,44 @@ def register_thread_message_events(socketio):
                         "message_body": thread_message_body,
                         "task": int(task_id) if task_id else None,
                     }
+
                     if is_init:
                         data["ts_sent"] = root_message_ts_sent
 
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, data=data
+                        access_token=access_token,
+                        method=methodType.POST,
+                        url="pm/singleThreadMessage/",
+                        data=data,
                     )
+
                     message_id = int(response["thread_message_id"])
 
                 if message_id not in [None, -1]:
                     try:
-                        # TODO: Need to consider the case that the first line
-                        # (i.e., message_body[0]) is empty but later exists.
-                        content_text = thread_message_body[0]["content"][-1]["text"]
+                        content_text = " ".join(
+                            [c["text"] for c in thread_message_body[0]["content"]]
+                        )
                     except:
-                        print("In thread message WS:", thread_message_body)
+                        logger.error(
+                            "Thread message body not found: {}".format(thread_message_body)
+                        )
                         content_text = "Failed to get text..."
 
                     # Get user info
-                    method = methodType.GET
-                    url = "team/getTeamMemberInfo/"
-                    queries = {"team_id": team_id, "user_id": sender_user_id}
                     sender = http_request_with_token(
-                        access_token=access_token, method=method, url=url, queries=queries
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="team/getTeamMemberInfo/",
+                        queries={"team_id": team_id, "user_id": sender_user_id},
                     )
 
                     if is_dm:
-                        method = methodType.GET
-                        url = "team/getTeamMemberInfo/"
-                        queries = {"team_id": team_id, "user_id": dm_partner_user_id}
                         receiver = http_request_with_token(
-                            access_token=access_token, method=method, url=url, queries=queries
+                            access_token=access_token,
+                            method=methodType.GET,
+                            url="team/getTeamMemberInfo/",
+                            queries={"team_id": team_id, "user_id": dm_partner_user_id},
                         )
                     else:
                         receiver = None
@@ -241,6 +255,7 @@ def register_thread_message_events(socketio):
                 send_to = f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}"
             else:
                 send_to = f"prj-{dest_cg_id}"
+
             logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
             send(content, to=send_to, callback=acknowledge)
             logger.info(content)

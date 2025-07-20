@@ -13,7 +13,7 @@ from utils.common import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from utils.djnago_api import methodType, http_request_with_token
+from django_request_handlers.main_handler import methodType, http_request_with_token
 
 
 logger = CustomLogger.setup_logger()
@@ -65,64 +65,70 @@ def register_message_events(socketio):
             if is_dm:
                 if dest_cg_id == -1:
                     # Check DM existence
-                    method = methodType.GET
-                    url = "dm/checkExistence/"
-                    queries = {
-                        "team_id": team_id,
-                        "user_1_id": sender_user_id,
-                        "user_2_id": dm_partner_user_id,
-                    }
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, queries=queries
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="dm/checkExistence/",
+                        queries={
+                            "team_id": team_id,
+                            "user_1_id": sender_user_id,
+                            "user_2_id": dm_partner_user_id,
+                        },
                     )
 
                     if response.get("dm_exists", None) == None:
-                        print("[ERROR]:", response)
+                        emit(
+                            "param_error",
+                            {"message": "Can't find dm_exists from the response body."},
+                        )
+                        logger.error(response)
                         dest_cg_id = None
                     else:
-                        # Create DM
-                        method = methodType.POST
-                        url = "dm/create/"
-                        data = {
-                            "team": team_id,
-                            "user_1_id": sender_user_id,
-                            "user_2_id": dm_partner_user_id,
-                        }
+                        # Create a new DM
                         response = http_request_with_token(
-                            access_token=access_token, method=method, url=url, data=data
+                            access_token=access_token,
+                            method=methodType.POST,
+                            url="dm/create/",
+                            data={
+                                "team": team_id,
+                                "user_1_id": sender_user_id,
+                                "user_2_id": dm_partner_user_id,
+                            },
                         )
                         dest_cg_id = int(response["dm_id"])
 
                 if dest_cg_id:
-                    # insert the dm message
-                    method = methodType.POST
-                    url = "dm/addMessage/"
-                    data = {
-                        "dm_id": dest_cg_id,
-                        "sender_id": sender_user_id,
-                        "receiver_id": dm_partner_user_id,
-                        "message_body": message_body,
-                    }
+                    # insert a dm message
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, data=data
+                        access_token=access_token,
+                        method=methodType.POST,
+                        url="dm/addMessage/",
+                        data={
+                            "dm_id": dest_cg_id,
+                            "sender_id": sender_user_id,
+                            "receiver_id": dm_partner_user_id,
+                            "message_body": message_body,
+                        },
                     )
                     message_id = int(response["message_id"])
                     chat_id = dest_cg_id
 
             else:
                 if dest_cg_id == -1:
-                    logger.error("GM Id is wrong.")
+                    error_msg = f"Destination GM Id is wrong: {dest_cg_id}"
+                    emit("param_error", {"message": error_msg})
+                    logger.error(error_msg)
                 elif chat_type == 2:
-                    # insert the gm message
-                    method = methodType.POST
-                    url = "gm/addMessage/"
-                    data = {
-                        "gm_id": dest_cg_id,
-                        "sender_id": sender_user_id,
-                        "message_body": message_body,
-                    }
+                    # insert a gm message
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, data=data
+                        access_token=access_token,
+                        method=methodType.POST,
+                        url="gm/addMessage/",
+                        data={
+                            "gm_id": dest_cg_id,
+                            "sender_id": sender_user_id,
+                            "message_body": message_body,
+                        },
                     )
                     message_id = int(response["message_id"])
                     chat_id = dest_cg_id
@@ -133,46 +139,46 @@ def register_message_events(socketio):
                         sender_user_id = system_user_id
 
                     if task_id == None:
-                        print("[ERROR] task_id not found")
+                        error_msg = f"task_id not found: {task_id}"
+                        emit("param_error", {"message": error_msg})
+                        logger.error(error_msg)
 
                     # insert the gm message
-                    method = methodType.POST
-                    url = "pm/singleMessage/"
-                    data = {
-                        "project_id": dest_cg_id,
-                        "sender_id": sender_user_id,
-                        "message_body": message_body,
-                        "task_id": task_id,
-                    }
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, data=data
+                        access_token=access_token,
+                        method=methodType.POST,
+                        url="pm/singleMessage/",
+                        data={
+                            "project_id": dest_cg_id,
+                            "sender_id": sender_user_id,
+                            "message_body": message_body,
+                            "task_id": task_id,
+                        },
                     )
                     message_id = int(response["message_id"])
                     chat_id = dest_cg_id
 
             if message_id not in [None, -1]:
                 try:
-                    # TODO: Need to consider the case that the first line
-                    # (i.e., message_body[0]) is empty but later exists.
-                    content_text = message_body[0]["content"][-1]["text"]
+                    content_text = " ".join([c["text"] for c in message_body[0]["content"]])
                 except:
-                    print("In message WS", message_body)
+                    logger.error("Message Body not found: {}".format(message_body))
                     content_text = "Failed to get text..."
 
                 # Get user info
-                method = methodType.GET
-                url = "team/getTeamMemberInfo/"
-                queries = {"team_id": team_id, "user_id": sender_user_id}
                 sender = http_request_with_token(
-                    access_token=access_token, method=method, url=url, queries=queries
+                    access_token=access_token,
+                    method=methodType.GET,
+                    url="team/getTeamMemberInfo/",
+                    queries={"team_id": team_id, "user_id": sender_user_id},
                 )
 
                 if is_dm:
-                    method = methodType.GET
-                    url = "team/getTeamMemberInfo/"
-                    queries = {"team_id": team_id, "user_id": dm_partner_user_id}
                     receiver = http_request_with_token(
-                        access_token=access_token, method=method, url=url, queries=queries
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="team/getTeamMemberInfo/",
+                        queries={"team_id": team_id, "user_id": dm_partner_user_id},
                     )
                 else:
                     receiver = None
@@ -199,6 +205,7 @@ def register_message_events(socketio):
                     send_to = f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}"
                 else:
                     send_to = f"prj-{dest_cg_id}"
+
                 logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
                 send(content, to=send_to, callback=acknowledge)
                 logger.info(content)

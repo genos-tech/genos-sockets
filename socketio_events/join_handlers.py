@@ -10,7 +10,7 @@ from pprint import pprint
 from utils.common import get_jst_now_without_millisec_str
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from utils.djnago_api import methodType, http_request_with_token
+from django_request_handlers.main_handler import methodType, http_request_with_token
 
 
 logger = CustomLogger.setup_logger()
@@ -37,52 +37,52 @@ def register_join_events(socketio):
 
         access_token = request.headers.get("Authorization")
         if access_token == "":
-            emit(
-                "auth_error",
-                {"message": "Authorization token is missing or invalid"},
-            )
-            logger.error("Authorization token is missing or invalid")
+            error_msg = "Authorization token is missing or invalid"
+            emit("auth_error", {"message": error_msg})
+            logger.error(error_msg)
         else:
-
             # Join DM
             if is_dm:
                 # if dm doesn't exist, create it.
                 if int(joining_chat_id) == -1:
                     if dm_partner_user_id == "" or dm_partner_user_id == None:
-                        emit(
-                            "param_error",
-                            {"message": "dmPartnerUserId is wrong"},
-                        )
-                        logger.error("Authorization token is missing or invalid")
+                        error_msg = "dmPartnerUserId is wrong"
+                        emit("param_error", {"message": error_msg})
+                        logger.error(error_msg)
                     else:
                         # Check DM existence
-                        method = methodType.GET
-                        url = "dm/checkExistence/"
-                        queries = {
-                            "team_id": connected_users_team_id,
-                            "user_1_id": connected_user_id,
-                            "user_2_id": dm_partner_user_id,
-                        }
                         response = http_request_with_token(
-                            access_token=access_token, method=method, url=url, queries=queries
-                        )
-
-                        if response.get("dm_exists", None) == None:
-                            print("[ERROR]:", response)
-                        else:
-                            # Create DM
-                            method = methodType.POST
-                            url = "dm/create/"
-                            data = {
-                                "team": connected_users_team_id,
+                            access_token=access_token,
+                            method=methodType.GET,
+                            url="dm/checkExistence/",
+                            queries={
+                                "team_id": connected_users_team_id,
                                 "user_1_id": connected_user_id,
                                 "user_2_id": dm_partner_user_id,
-                            }
+                            },
+                        )
+
+                        send_to = f"dm-{joining_chat_id}"
+
+                        if response.get("dm_exists", None) == None:
+                            emit(
+                                "param_error",
+                                {"message": "Can't find dm_exists from the response body."},
+                            )
+                            logger.error(response)
+                        else:
+                            # Create a new DM
                             response = http_request_with_token(
-                                access_token=access_token, method=method, url=url, data=data
+                                access_token=access_token,
+                                method=methodType.POST,
+                                url="dm/create/",
+                                data={
+                                    "team": connected_users_team_id,
+                                    "user_1_id": connected_user_id,
+                                    "user_2_id": dm_partner_user_id,
+                                },
                             )
                             joining_chat_id = response["dm_id"]
-
                             message_body = [
                                 {
                                     "type": "paragraph",
@@ -95,46 +95,50 @@ def register_join_events(socketio):
                             ]
 
                             # Get connected user info
-                            method = methodType.GET
-                            url = "team/getTeamMemberInfo/"
-                            queries = {
-                                "team_id": connected_users_team_id,
-                                "user_id": connected_user_id,
-                            }
                             sender = http_request_with_token(
-                                access_token=access_token, method=method, url=url, queries=queries
+                                access_token=access_token,
+                                method=methodType.GET,
+                                url="team/getTeamMemberInfo/",
+                                queries={
+                                    "team_id": connected_users_team_id,
+                                    "user_id": connected_user_id,
+                                },
                             )
 
                             # Get dm-partner user info
-                            method = methodType.GET
-                            url = "team/getTeamMemberInfo/"
-                            queries = {
-                                "team_id": connected_users_team_id,
-                                "user_id": dm_partner_user_id,
-                            }
                             receiver = http_request_with_token(
-                                access_token=access_token, method=method, url=url, queries=queries
+                                access_token=access_token,
+                                method=methodType.GET,
+                                url="team/getTeamMemberInfo/",
+                                queries={
+                                    "team_id": connected_users_team_id,
+                                    "user_id": dm_partner_user_id,
+                                },
                             )
 
                             # Add initial message
-                            method = methodType.POST
-                            url = "dm/addMessage/"
-                            data = {
-                                "dm_id": joining_chat_id,
-                                "sender_id": connected_user_id,
-                                "receiver_id": dm_partner_user_id,
-                                "message_body": message_body,
-                            }
                             response = http_request_with_token(
-                                access_token=access_token, method=method, url=url, data=data
+                                access_token=access_token,
+                                method=methodType.POST,
+                                url="dm/addMessage/",
+                                data={
+                                    "dm_id": joining_chat_id,
+                                    "sender_id": connected_user_id,
+                                    "receiver_id": dm_partner_user_id,
+                                    "message_body": message_body,
+                                },
                             )
 
                             try:
                                 # TODO: Need to consider the case that the first line
                                 # (i.e., message_body[0]) is empty but later exists.
-                                content_text = message_body[0]["content"][-1]["text"]
+                                content_text = " ".join(
+                                    [c["text"] for c in message_body[0]["content"]]
+                                )
                             except:
-                                print("In join WS", message_body)
+                                logger.error(
+                                    "Join message Body not found: {}".format(message_body)
+                                )
                                 content_text = "Failed to get text..."
 
                             content = {
@@ -154,50 +158,43 @@ def register_join_events(socketio):
                                 "tsSent": get_jst_now_without_millisec_str(),
                             }
 
-                            join_room(f"dm-{joining_chat_id}")
-                            send_to = f"dm-{joining_chat_id}"
+                            join_room(send_to)
                             logger.info(
                                 f"Broadcasting the following message to everyone in `{send_to}`"
                             )
                             send(content, to=send_to, callback=acknowledge)
 
-                        logger.info(
-                            f"{connected_user_name} has joined the group `dm-{joining_chat_id}`"
-                        )
-                        join_room(f"dm-{joining_chat_id}")
+                        logger.info(f"{connected_user_name} has joined the group `{send_to}`")
+                        join_room(send_to)
             else:
-                # Join GM
+                # Join the GM
                 if chat_type == 2:
-                    # API V2 request
-                    method = methodType.POST
-                    url = "gm/join/"
-                    data = {"gm_id": joining_chat_id, "attendee_id": connected_user_id}
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, data=data
+                        access_token=access_token,
+                        method=methodType.POST,
+                        url="gm/join/",
+                        data={"gm_id": joining_chat_id, "attendee_id": connected_user_id},
                     )
+                    join_to = f"gm-{joining_chat_id}"
+                    logger.info(f"{connected_user_name} has joined the group `{join_to}`")
+                    join_room(join_to)
 
-                    logger.info(
-                        f"{connected_user_name} has joined the group `gm-{joining_chat_id}`"
-                    )
-                    join_room(f"gm-{joining_chat_id}")
-                # Join PM(Project)
+                # Join the PM(Project)
                 elif chat_type == 3:
-                    # API V2 request
-                    method = methodType.POST
-                    url = "project/join/"
-                    data = {
-                        "team_id": connected_users_team_id,
-                        "project_id": joining_chat_id,
-                        "attendee_id": connected_user_id,
-                    }
                     response = http_request_with_token(
-                        access_token=access_token, method=method, url=url, data=data
+                        access_token=access_token,
+                        method=methodType.POST,
+                        url="project/join/",
+                        data={
+                            "team_id": connected_users_team_id,
+                            "project_id": joining_chat_id,
+                            "attendee_id": connected_user_id,
+                        },
                     )
 
-                    logger.info(
-                        f"{connected_user_name} has joined the group `gm-{joining_chat_id}`"
-                    )
-                    join_room(f"gm-{joining_chat_id}")
+                    join_to = f"prj-{joining_chat_id}"
+                    logger.info(f"{connected_user_name} has joined the group `{join_to}`")
+                    join_room(join_to)
                 else:
                     print("Unexpected chatType:", chat_type)
 

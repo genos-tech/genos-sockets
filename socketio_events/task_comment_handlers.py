@@ -8,7 +8,7 @@ from pprint import pprint
 
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from utils.djnago_api import methodType, http_request_with_token
+from django_request_handlers.main_handler import methodType, http_request_with_token
 
 
 logger = CustomLogger.setup_logger()
@@ -26,15 +26,16 @@ def register_task_comment_events(socketio):
         connected_user_id = request.args.get("userId")
         access_token = request.headers.get("Authorization")
 
-        # API V2 request
-        method = methodType.POST
-        url = "task/addComment/"
-        data = {
-            "task_id": data["task_id"],
-            "sender_id": connected_user_id,
-            "comment_body": data["comment_body"],
-        }
-        response = http_request_with_token(access_token=access_token, method=method, url=url, data=data)
+        # Insert a task comment
+        response = http_request_with_token(
+            access_token=access_token, 
+            method=methodType.POST, 
+            url="task/addComment/", 
+            data={
+                "task_id": data["task_id"],
+                "sender_id": connected_user_id,
+                "comment_body": data["comment_body"]
+        })
 
         response_data = {
             "wsType": "task",
