@@ -23,9 +23,9 @@ def register_message_events(socketio):
     @socketio.on("message")
     def handle_message(data):
         logger.info("================ Receive Message ================")
-        print("request.args:")
+        logger.debug("request.args:")
         pprint(request.args)
-        print("data:")
+        logger.debug("data:")
         pprint(data)
 
         team_id = request.args.get("teamId")
@@ -33,6 +33,7 @@ def register_message_events(socketio):
         sender_user_id = request.args.get("userId")
         access_token = request.headers.get("Authorization")
 
+        method_type = data["methodType"]
         message_body = data["message"]
         dest_cg_name = data["destCGName"]
         dest_cg_id = int(data["destCGId"])
@@ -98,20 +99,21 @@ def register_message_events(socketio):
                         dest_cg_id = int(response["dm_id"])
 
                 if dest_cg_id:
-                    # insert a dm message
-                    response = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.POST,
-                        url="dm/addMessage/",
-                        data={
-                            "dm_id": dest_cg_id,
-                            "sender_id": sender_user_id,
-                            "receiver_id": dm_partner_user_id,
-                            "message_body": message_body,
-                        },
-                    )
-                    message_id = int(response["message_id"])
-                    chat_id = dest_cg_id
+                    if method_type == methodType.POST.value:
+                        # insert a dm message
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.POST,
+                            url="dm/addMessage/",
+                            data={
+                                "dm_id": dest_cg_id,
+                                "sender_id": sender_user_id,
+                                "receiver_id": dm_partner_user_id,
+                                "message_body": message_body,
+                            },
+                        )
+                        message_id = int(response["message_id"])
+                        chat_id = dest_cg_id
 
             else:
                 if dest_cg_id == -1:
@@ -119,19 +121,20 @@ def register_message_events(socketio):
                     emit("param_error", {"message": error_msg})
                     logger.error(error_msg)
                 elif chat_type == 2:
-                    # insert a gm message
-                    response = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.POST,
-                        url="gm/addMessage/",
-                        data={
-                            "gm_id": dest_cg_id,
-                            "sender_id": sender_user_id,
-                            "message_body": message_body,
-                        },
-                    )
-                    message_id = int(response["message_id"])
-                    chat_id = dest_cg_id
+                    if method_type == methodType.POST.value:
+                        # insert a gm message
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.POST,
+                            url="gm/addMessage/",
+                            data={
+                                "gm_id": dest_cg_id,
+                                "sender_id": sender_user_id,
+                                "message_body": message_body,
+                            },
+                        )
+                        message_id = int(response["message_id"])
+                        chat_id = dest_cg_id
                 elif chat_type == 3:
                     # If `system_user_id` is passed from frontend, the message is coming from system.
                     # Not from actual users.
@@ -143,20 +146,21 @@ def register_message_events(socketio):
                         emit("param_error", {"message": error_msg})
                         logger.error(error_msg)
 
-                    # insert the gm message
-                    response = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.POST,
-                        url="pm/singleMessage/",
-                        data={
-                            "project_id": dest_cg_id,
-                            "sender_id": sender_user_id,
-                            "message_body": message_body,
-                            "task_id": task_id,
-                        },
-                    )
-                    message_id = int(response["message_id"])
-                    chat_id = dest_cg_id
+                    if method_type == methodType.POST.value:
+                        # insert the gm message
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.POST,
+                            url="pm/singleMessage/",
+                            data={
+                                "project_id": dest_cg_id,
+                                "sender_id": sender_user_id,
+                                "message_body": message_body,
+                                "task_id": task_id,
+                            },
+                        )
+                        message_id = int(response["message_id"])
+                        chat_id = dest_cg_id
 
             if message_id not in [None, -1]:
                 try:

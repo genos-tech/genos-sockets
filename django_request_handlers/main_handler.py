@@ -2,7 +2,10 @@ import requests
 from enum import Enum
 from pprint import pprint
 
+from utils.custom_logger import CustomLogger
 from config.config import DJANGO_BASEURL
+
+logger = CustomLogger.setup_logger()
 
 
 class methodType(Enum):
@@ -48,7 +51,7 @@ def http_request_with_token(
         sanitized_url += "?{}".format("&".join(q))
 
     try:
-        print("[{}] {}".format(method, sanitized_url))
+        logger.debug("[{}] {}".format(method, sanitized_url))
         match method:
             case methodType.GET:
                 response = requests.get(sanitized_url, json=data, headers=headers)
@@ -62,6 +65,7 @@ def http_request_with_token(
                 raise f"Unexpected request type: {method}"
 
         response.raise_for_status()
+        logger.debug("Response:")
         pprint(response.json())
         return response.json()
 

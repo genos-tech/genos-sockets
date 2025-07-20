@@ -20,9 +20,9 @@ def register_join_events(socketio):
     @socketio.on("join")
     def handle_join(data):
         logger.info("============== Joining DM/GM ==============")
-        print("request.args:")
+        logger.debug("request.args:")
         pprint(request.args)
-        print("data:")
+        logger.debug("data:")
         pprint(data)
 
         connected_users_team_id = request.args.get("teamId")
@@ -196,6 +196,6 @@ def register_join_events(socketio):
                     logger.info(f"{connected_user_name} has joined the group `{join_to}`")
                     join_room(join_to)
                 else:
-                    print("Unexpected chatType:", chat_type)
+                    logger.error("Unexpected chatType:", chat_type)
 
         logger.info("=================================================")

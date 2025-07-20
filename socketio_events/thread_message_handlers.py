@@ -23,15 +23,16 @@ def register_thread_message_events(socketio):
     @socketio.on("thread_message")
     def handle_thread_message(data):
         logger.info("================ Receive Thread Message ================")
-        print("request.args:")
+        logger.debug("request.args:")
         pprint(request.args)
-        print("data:")
+        logger.debug("data:")
         pprint(data)
 
         team_id = request.args.get("teamId")
         connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
+        method_type = data["methodType"]
         is_init = bool(data["isInit"])
         root_message_ts_sent = data["rootMessageTSSent"]
         root_message_sender_id = (
@@ -127,77 +128,80 @@ def register_thread_message_events(socketio):
                 content = {"chatId": None}
             else:
                 if chat_type == 1:
-                    # insert a dm thread message
-                    data = {
-                        "dm_id": dest_cg_id,
-                        "thread_id": thread_id,
-                        "parent_message_id": thread_id,
-                        "sender_id": sender_user_id,
-                        "receiver_id": receiver_user_id,
-                        "message_body": thread_message_body,
-                        "task": int(task_id) if task_id else None,
-                    }
+                    if method_type == methodType.POST.value:
+                        # insert a dm thread message
+                        data = {
+                            "dm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "parent_message_id": thread_id,
+                            "sender_id": sender_user_id,
+                            "receiver_id": receiver_user_id,
+                            "message_body": thread_message_body,
+                            "task": int(task_id) if task_id else None,
+                        }
 
-                    if is_init:
-                        data["ts_sent"] = root_message_ts_sent
+                        if is_init:
+                            data["ts_sent"] = root_message_ts_sent
 
-                    response = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.POST,
-                        url="dm/addThreadMessage/",
-                        data=data,
-                    )
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.POST,
+                            url="dm/addThreadMessage/",
+                            data=data,
+                        )
 
-                    message_id = int(response["thread_message_id"])
+                        message_id = int(response["thread_message_id"])
 
                 elif chat_type == 2:
-                    # insert a gm thread message
-                    data = {
-                        "gm_id": dest_cg_id,
-                        "thread_id": thread_id,
-                        "parent_message_id": thread_id,
-                        "sender_id": sender_user_id,
-                        "message_body": thread_message_body,
-                        "task": int(task_id) if task_id else None,
-                    }
+                    if method_type == methodType.POST.value:
+                        # insert a gm thread message
+                        data = {
+                            "gm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "parent_message_id": thread_id,
+                            "sender_id": sender_user_id,
+                            "message_body": thread_message_body,
+                            "task": int(task_id) if task_id else None,
+                        }
 
-                    if is_init:
-                        data["ts_sent"] = root_message_ts_sent
+                        if is_init:
+                            data["ts_sent"] = root_message_ts_sent
 
-                    response = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.POST,
-                        url="gm/addThreadMessage/",
-                        data=data,
-                    )
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.POST,
+                            url="gm/addThreadMessage/",
+                            data=data,
+                        )
 
-                    message_id = int(response["thread_message_id"])
+                        message_id = int(response["thread_message_id"])
 
                 elif chat_type == 3:
                     if system_user_id:
                         sender_user_id = system_user_id
 
-                    # insert a pm thread message
-                    data = {
-                        "project_id": dest_cg_id,
-                        "thread_id": thread_id,
-                        "parent_message_id": thread_id,
-                        "sender_id": sender_user_id,
-                        "message_body": thread_message_body,
-                        "task": int(task_id) if task_id else None,
-                    }
+                    if method_type == methodType.POST.value:
+                        # insert a pm thread message
+                        data = {
+                            "project_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "parent_message_id": thread_id,
+                            "sender_id": sender_user_id,
+                            "message_body": thread_message_body,
+                            "task": int(task_id) if task_id else None,
+                        }
 
-                    if is_init:
-                        data["ts_sent"] = root_message_ts_sent
+                        if is_init:
+                            data["ts_sent"] = root_message_ts_sent
 
-                    response = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.POST,
-                        url="pm/singleThreadMessage/",
-                        data=data,
-                    )
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.POST,
+                            url="pm/singleThreadMessage/",
+                            data=data,
+                        )
 
-                    message_id = int(response["thread_message_id"])
+                        message_id = int(response["thread_message_id"])
 
                 if message_id not in [None, -1]:
                     try:

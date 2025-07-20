@@ -14,5 +14,5 @@ def register_disconnect_events(socketio):
     @socketio.on("disconnect")
     def handle_disconnect(auth):
         logger.info("============== WS Disconnected ==============")
-        print("request.args:", request.args)
+        logger.debug("request.args:", request.args)
         logger.info("=================================================")
