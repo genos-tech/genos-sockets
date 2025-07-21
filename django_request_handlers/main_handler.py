@@ -52,6 +52,8 @@ def http_request_with_token(
 
     try:
         logger.debug("[{}] {}".format(method, sanitized_url))
+        logger.debug("[{}] queries: {}".format(method, queries))
+        logger.debug("[{}] data: {}".format(method, data))
         match method:
             case methodType.GET:
                 response = requests.get(sanitized_url, json=data, headers=headers)
