@@ -222,7 +222,13 @@ def register_message_events(socketio):
 
             if message_id not in [None, -1]:
                 try:
-                    content_text = " ".join([c["text"] for c in message_body[0]["content"]])
+                    content_text_list = []
+                    for c in message_body[0]["content"]:
+                        if "text" in c:
+                            content_text_list.append(c["text"])
+                        elif "href" in c:
+                            content_text_list.append(c["content"][0]["text"])
+                    content_text = " ".join(content_text_list)
                 except:
                     logger.error("Message Body not found: {}".format(message_body))
                     content_text = "Failed to get text..."
