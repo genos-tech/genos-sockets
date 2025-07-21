@@ -192,7 +192,7 @@ def register_message_events(socketio):
                         response = http_request_with_token(
                             access_token=access_token,
                             method=methodType.POST,
-                            url="pm/singleMessage/",
+                            url="pm/message/",
                             data={
                                 "project_id": dest_cg_id,
                                 "sender_id": sender_user_id,
@@ -208,7 +208,7 @@ def register_message_events(socketio):
                             response = http_request_with_token(
                                 access_token=access_token,
                                 method=methodType.PUT,
-                                url="pm/singleMessage/",
+                                url="pm/message/",
                                 data={
                                     "project_id": dest_cg_id,
                                     "task_id": task_id,
