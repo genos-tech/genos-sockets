@@ -157,7 +157,7 @@ def register_thread_message_events(socketio):
                         response = http_request_with_token(
                             access_token=access_token,
                             method=methodType.POST,
-                            url="dm/addThreadMessage/",
+                            url="dm/threadMessage/",
                             data=data,
                         )
 
@@ -181,7 +181,7 @@ def register_thread_message_events(socketio):
                         response = http_request_with_token(
                             access_token=access_token,
                             method=methodType.POST,
-                            url="gm/addThreadMessage/",
+                            url="gm/threadMessage/",
                             data=data,
                         )
 
@@ -208,7 +208,7 @@ def register_thread_message_events(socketio):
                         response = http_request_with_token(
                             access_token=access_token,
                             method=methodType.POST,
-                            url="pm/singleThreadMessage/",
+                            url="pm/threadMessage/",
                             data=data,
                         )
 

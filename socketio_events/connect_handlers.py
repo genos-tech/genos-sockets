@@ -40,7 +40,7 @@ def register_connect_events(socketio):
                 response = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
-                    url="dm/getAllMyDMIds/",
+                    url="dm/ids/",
                     queries={"user_id": connected_user_id},
                 )
                 for dm_id in response["dm_ids"]:
@@ -51,7 +51,7 @@ def register_connect_events(socketio):
                 response = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
-                    url="gm/getAllMyGMIds/",
+                    url="gm/ids/",
                     queries={"attendee_id": connected_user_id},
                 )
                 for gm_id in response["gm_ids"]:

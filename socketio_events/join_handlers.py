@@ -120,7 +120,7 @@ def register_join_events(socketio):
                             response = http_request_with_token(
                                 access_token=access_token,
                                 method=methodType.POST,
-                                url="dm/addMessage/",
+                                url="dm/message/",
                                 data={
                                     "dm_id": joining_chat_id,
                                     "sender_id": connected_user_id,

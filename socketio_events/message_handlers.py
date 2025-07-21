@@ -29,7 +29,6 @@ def register_message_events(socketio):
         pprint(data)
 
         team_id = request.args.get("teamId")
-        sender_user_name = request.args.get("userName")
         sender_user_id = request.args.get("userId")
         access_token = request.headers.get("Authorization")
 
@@ -53,7 +52,7 @@ def register_message_events(socketio):
                 {"message": "Authorization token is missing or invalid"},
                 to=dest_cg_id,
             )
-        elif is_dm == True and (dm_partner_user_id == None or dm_partner_user_id == ""):
+        elif chat_type == 1 and (dm_partner_user_id == None or dm_partner_user_id == ""):
             logger.error(
                 f"dm_partner_user_id is required to send dm message: {dm_partner_user_id}"
             )
@@ -65,7 +64,7 @@ def register_message_events(socketio):
         else:
             sent_at = get_jst_now_millisec_str()
             message_id = None
-            if is_dm:
+            if chat_type == 1:
                 if dest_cg_id == -1:
                     # Check DM existence
                     response = http_request_with_token(
@@ -106,7 +105,7 @@ def register_message_events(socketio):
                         response = http_request_with_token(
                             access_token=access_token,
                             method=methodType.POST,
-                            url="dm/addMessage/",
+                            url="dm/message/",
                             data={
                                 "dm_id": dest_cg_id,
                                 "sender_id": sender_user_id,
@@ -116,6 +115,24 @@ def register_message_events(socketio):
                         )
                         message_id = int(response["message_id"])
                         chat_id = dest_cg_id
+                    elif method_type == methodType.PUT.value:
+                        # update a dm message
+                        if message_id_for_put_method:
+                            response = http_request_with_token(
+                                access_token=access_token,
+                                method=methodType.PUT,
+                                url="dm/message/",
+                                data={
+                                    "dm_id": dest_cg_id,
+                                    "message_id": message_id_for_put_method,
+                                    "message_body": message_body,
+                                    "task_id": task_id,
+                                },
+                            )
+                            message_id = int(response["message_id"])
+                            chat_id = dest_cg_id
+                        else:
+                            logger.error("messageIdForPut is required.")
 
             else:
                 if dest_cg_id == -1:
@@ -128,7 +145,7 @@ def register_message_events(socketio):
                         response = http_request_with_token(
                             access_token=access_token,
                             method=methodType.POST,
-                            url="gm/addMessage/",
+                            url="gm/message/",
                             data={
                                 "gm_id": dest_cg_id,
                                 "sender_id": sender_user_id,
@@ -137,6 +154,26 @@ def register_message_events(socketio):
                         )
                         message_id = int(response["message_id"])
                         chat_id = dest_cg_id
+
+                    elif method_type == methodType.PUT.value:
+                        # update a gm message
+                        if message_id_for_put_method:
+                            response = http_request_with_token(
+                                access_token=access_token,
+                                method=methodType.PUT,
+                                url="gm/message/",
+                                data={
+                                    "gm_id": dest_cg_id,
+                                    "message_id": message_id_for_put_method,
+                                    "message_body": message_body,
+                                    "task_id": task_id,
+                                },
+                            )
+                            message_id = int(response["message_id"])
+                            chat_id = dest_cg_id
+                        else:
+                            logger.error("messageIdForPut is required.")
+
                 elif chat_type == 3:
                     # If `system_user_id` is passed from frontend, a message is coming from system.
                     # Not from actual users.
@@ -167,18 +204,21 @@ def register_message_events(socketio):
 
                     elif method_type == methodType.PUT.value:
                         # Update a pm message
-                        response = http_request_with_token(
-                            access_token=access_token,
-                            method=methodType.PUT,
-                            url="pm/singleMessage/",
-                            data={
-                                "project_id": dest_cg_id,
-                                "task_id": task_id,
-                                "message_id": message_id_for_put_method,
-                                "message_body": message_body,
-                            },
-                        )
-                        message_id = int(response["message_id"])
+                        if message_id_for_put_method or task_id:
+                            response = http_request_with_token(
+                                access_token=access_token,
+                                method=methodType.PUT,
+                                url="pm/singleMessage/",
+                                data={
+                                    "project_id": dest_cg_id,
+                                    "task_id": task_id,
+                                    "message_id": message_id_for_put_method,
+                                    "message_body": message_body,
+                                },
+                            )
+                            message_id = int(response["message_id"])
+                        else:
+                            logger.error("Either task_id or messageIdForPut is required at least.")
 
             if message_id not in [None, -1]:
                 try:
@@ -195,7 +235,7 @@ def register_message_events(socketio):
                     queries={"team_id": team_id, "user_id": sender_user_id},
                 )
 
-                if is_dm:
+                if chat_type == 1:
                     receiver = http_request_with_token(
                         access_token=access_token,
                         method=methodType.GET,
@@ -223,14 +263,23 @@ def register_message_events(socketio):
                     "tsSent": extract_ts_without_msec(sent_at),
                 }
 
-                if chat_type in [1, 2]:
-                    send_to = f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}"
-                else:
-                    send_to = f"prj-{dest_cg_id}"
+                send_to = None
+                match chat_type:
+                    case 1:
+                        send_to = f"dm-{dest_cg_id}"
+                    case 2:
+                        send_to = f"gm-{dest_cg_id}"
+                    case 3:
+                        send_to = f"prj-{dest_cg_id}"
 
-                logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
-                send(content, to=send_to, callback=acknowledge)
-                pprint(content)
+                if send_to:
+                    logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
+                    send(content, to=send_to, callback=acknowledge)
+                    pprint(content)
+                else:
+                    logger.info(
+                        f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
+                    )
 
             else:
                 logger.warning("No message broadcasted")
