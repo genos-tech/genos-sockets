@@ -49,6 +49,7 @@ def register_task_comment_events(socketio):
                 "commentId": response["comment_id"],
                 "commentBody": response["comment_body"],
                 "tsSent": response["ts_sent_at"],
+                "tsUpdate": response["ts_updated_at"],
                 "senderId": response["sender"],
                 "isEdited": is_edited,
             }
