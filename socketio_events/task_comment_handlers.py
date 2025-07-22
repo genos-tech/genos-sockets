@@ -27,15 +27,13 @@ def register_task_comment_events(socketio):
         access_token = request.headers.get("Authorization")
         
         method_type = data["method_type"]
-        
-        is_edited = False # Set to True when a comment is edited by PUT method
 
         if method_type == methodType.POST.value:
             # Insert a task comment
             response = http_request_with_token(
                 access_token=access_token, 
                 method=methodType.POST, 
-                url="task/addComment/", 
+                url="task/comment/", 
                 data={
                     "task_id": data["task_id"],
                     "sender_id": connected_user_id,
@@ -49,9 +47,33 @@ def register_task_comment_events(socketio):
                 "commentId": response["comment_id"],
                 "commentBody": response["comment_body"],
                 "tsSent": response["ts_sent_at"],
-                "tsUpdate": response["ts_updated_at"],
+                "tsUpdated": response["ts_updated_at"],
                 "senderId": response["sender"],
-                "isEdited": is_edited,
+                "isEdited": False,
+            }
+        
+        elif method_type == methodType.PUT.value:
+            # Insert a task comment
+            response = http_request_with_token(
+                access_token=access_token, 
+                method=methodType.PUT, 
+                url="task/comment/", 
+                data={
+                    "task_id": data["task_id"],
+                    "comment_id": data["comment_id"],
+                    "comment_body": data["comment_body"]
+            })
+
+            response_data = {
+                "wsType": "task",
+                "projectId": data["project_id"],
+                "taskId": response["task"],
+                "commentId": response["comment_id"],
+                "commentBody": response["comment_body"],
+                "tsSent": response["ts_sent_at"],
+                "tsUpdated": response["ts_updated_at"],
+                "senderId": response["sender"],
+                "isEdited": True,
             }
 
         send_to = f"prj-{data["project_id"]}"
