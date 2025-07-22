@@ -55,6 +55,8 @@ def register_thread_message_events(socketio):
 
         message_id_for_put_method = data["messageIdForPut"]
 
+        is_edited = False  # Set to True when a comment is edited by PUT method
+
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
             emit(
@@ -62,7 +64,7 @@ def register_thread_message_events(socketio):
                 {"message": "Authorization token is missing or invalid"},
                 to=dest_cg_id,
             )
-        elif is_dm == True and (dm_partner_user_id == None or dm_partner_user_id == ""):
+        elif chat_type == 1 and (dm_partner_user_id == None or dm_partner_user_id == ""):
             logger.error(
                 f"dm_partner_user_id is required to send dm message: {dm_partner_user_id}"
             )
@@ -127,7 +129,7 @@ def register_thread_message_events(socketio):
                 sent_at = get_jst_now_millisec_str()
                 receiver_user_id = dm_partner_user_id
 
-            if is_dm:
+            if chat_type == 1:
                 chat_group_name = (
                     dest_cg_name if connected_user_name == sender_user_name else sender_user_name
                 )
@@ -163,6 +165,25 @@ def register_thread_message_events(socketio):
 
                         message_id = int(response["thread_message_id"])
 
+                    elif method_type == methodType.PUT.value:
+                        # update a dm thread message
+                        data = {
+                            "dm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": message_id_for_put_method,
+                            "message_body": thread_message_body,
+                        }
+
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.PUT,
+                            url="dm/threadMessage/",
+                            data=data,
+                        )
+
+                        message_id = int(response["thread_message_id"])
+                        is_edited = True
+
                 elif chat_type == 2:
                     if method_type == methodType.POST.value:
                         # insert a gm thread message
@@ -186,6 +207,25 @@ def register_thread_message_events(socketio):
                         )
 
                         message_id = int(response["thread_message_id"])
+
+                    elif method_type == methodType.PUT.value:
+                        # update a gm thread message
+                        data = {
+                            "gm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": message_id_for_put_method,
+                            "message_body": thread_message_body,
+                        }
+
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.PUT,
+                            url="gm/threadMessage/",
+                            data=data,
+                        )
+
+                        message_id = int(response["thread_message_id"])
+                        is_edited = True
 
                 elif chat_type == 3:
                     if system_user_id:
@@ -215,6 +255,25 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         thread_id = int(response["thread_id"])
 
+                    elif method_type == methodType.PUT.value:
+                        # update a pm thread message
+                        data = {
+                            "project_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": message_id_for_put_method,
+                            "message_body": thread_message_body,
+                        }
+
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.PUT,
+                            url="pm/threadMessage/",
+                            data=data,
+                        )
+
+                        message_id = int(response["thread_message_id"])
+                        is_edited = True
+
                 if message_id not in [None, -1]:
                     try:
                         content_text = " ".join(
@@ -234,7 +293,7 @@ def register_thread_message_events(socketio):
                         queries={"team_id": team_id, "user_id": sender_user_id},
                     )
 
-                    if is_dm:
+                    if chat_type == 1:
                         receiver = http_request_with_token(
                             access_token=access_token,
                             method=methodType.GET,
@@ -261,19 +320,27 @@ def register_thread_message_events(socketio):
                         "taskId": int(task_id) if task_id else None,
                         "taskStatus": None,
                         "tsSent": extract_ts_without_msec(sent_at),
+                        "isEdited": is_edited,
                     }
                 else:
                     content = {"chatId": None}
 
-            logger.info("Broadcasting the following thread message to everyone")
+            send_to = None
+            match chat_type:
+                case 1:
+                    send_to = f"dm-{dest_cg_id}"
+                case 2:
+                    send_to = f"gm-{dest_cg_id}"
+                case 3:
+                    send_to = f"prj-{dest_cg_id}"
 
-            if chat_type in [1, 2]:
-                send_to = f"dm-{dest_cg_id}" if is_dm else f"gm-{dest_cg_id}"
+            if send_to:
+                logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
+                send(content, to=send_to, callback=acknowledge)
+                pprint(content)
             else:
-                send_to = f"prj-{dest_cg_id}"
-
-            logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
-            send(content, to=send_to, callback=acknowledge)
-            pprint(content)
+                logger.info(
+                    f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
+                )
 
         logger.info("=================================================")

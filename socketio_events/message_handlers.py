@@ -45,6 +45,8 @@ def register_message_events(socketio):
 
         message_id_for_put_method = data["messageIdForPut"]
 
+        is_edited = False
+
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
             emit(
@@ -131,6 +133,7 @@ def register_message_events(socketio):
                             )
                             message_id = int(response["message_id"])
                             chat_id = dest_cg_id
+                            is_edited = True
                         else:
                             logger.error("messageIdForPut is required.")
 
@@ -171,6 +174,7 @@ def register_message_events(socketio):
                             )
                             message_id = int(response["message_id"])
                             chat_id = dest_cg_id
+                            is_edited = True
                         else:
                             logger.error("messageIdForPut is required.")
 
@@ -192,7 +196,7 @@ def register_message_events(socketio):
                         response = http_request_with_token(
                             access_token=access_token,
                             method=methodType.POST,
-                            url="pm/singleMessage/",
+                            url="pm/message/",
                             data={
                                 "project_id": dest_cg_id,
                                 "sender_id": sender_user_id,
@@ -208,7 +212,7 @@ def register_message_events(socketio):
                             response = http_request_with_token(
                                 access_token=access_token,
                                 method=methodType.PUT,
-                                url="pm/singleMessage/",
+                                url="pm/message/",
                                 data={
                                     "project_id": dest_cg_id,
                                     "task_id": task_id,
@@ -217,6 +221,7 @@ def register_message_events(socketio):
                                 },
                             )
                             message_id = int(response["message_id"])
+                            is_edited = True
                         else:
                             logger.error("Either task_id or messageIdForPut is required at least.")
 
@@ -267,6 +272,7 @@ def register_message_events(socketio):
                     "taskId": int(task_id) if task_id else None,
                     "taskStatus": task_status if task_status else None,
                     "tsSent": extract_ts_without_msec(sent_at),
+                    "isEdited": is_edited,
                 }
 
                 send_to = None
