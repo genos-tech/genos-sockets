@@ -10,6 +10,7 @@ from pprint import pprint
 from utils.common import (
     get_jst_now_millisec_str,
     extract_ts_without_msec,
+    get_jst_now_without_millisec_str,
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
@@ -55,8 +56,6 @@ def register_thread_message_events(socketio):
 
         message_id_for_put_method = data["messageIdForPut"]
 
-        is_edited = False  # Set to True when a comment is edited by PUT method
-
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
             emit(
@@ -89,8 +88,12 @@ def register_thread_message_events(socketio):
             # in the thread already, do nothing in to latter steps.
             do_nothing = False
 
+            is_edited = False
+            ts_created = get_jst_now_millisec_str()
+            ts_updated = get_jst_now_millisec_str()
+
             if is_init:
-                sent_at = root_message_ts_sent
+                ts_created = root_message_ts_sent
                 sender_user_id = root_message_sender_id
                 receiver_user_id = root_message_receiver_id
                 if chat_type == 1:
@@ -126,7 +129,6 @@ def register_thread_message_events(socketio):
                     do_nothing = True
 
             else:
-                sent_at = get_jst_now_millisec_str()
                 receiver_user_id = dm_partner_user_id
 
             if chat_type == 1:
@@ -163,6 +165,8 @@ def register_thread_message_events(socketio):
                             data=data,
                         )
 
+                        ts_created = response["ts_sent_at"]
+                        ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
 
                     elif method_type == methodType.PUT.value:
@@ -181,6 +185,8 @@ def register_thread_message_events(socketio):
                             data=data,
                         )
 
+                        ts_created = response["ts_sent_at"]
+                        ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
@@ -206,6 +212,8 @@ def register_thread_message_events(socketio):
                             data=data,
                         )
 
+                        ts_created = response["ts_sent_at"]
+                        ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
 
                     elif method_type == methodType.PUT.value:
@@ -224,6 +232,8 @@ def register_thread_message_events(socketio):
                             data=data,
                         )
 
+                        ts_created = response["ts_sent_at"]
+                        ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
@@ -252,6 +262,8 @@ def register_thread_message_events(socketio):
                             data=data,
                         )
 
+                        ts_created = response["ts_sent_at"]
+                        ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
                         thread_id = int(response["thread_id"])
 
@@ -271,6 +283,8 @@ def register_thread_message_events(socketio):
                             data=data,
                         )
 
+                        ts_created = response["ts_sent_at"]
+                        ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
@@ -319,7 +333,8 @@ def register_thread_message_events(socketio):
                         "sender": sender,
                         "taskId": int(task_id) if task_id else None,
                         "taskStatus": None,
-                        "tsSent": extract_ts_without_msec(sent_at),
+                        "tsSent": extract_ts_without_msec(ts_created),
+                        "tsUpdated": extract_ts_without_msec(ts_updated),
                         "isEdited": is_edited,
                     }
                 else:

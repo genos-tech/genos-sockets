@@ -156,6 +156,7 @@ def register_join_events(socketio):
                                 "taskId": None,
                                 "taskStatus": None,
                                 "tsSent": get_jst_now_without_millisec_str(),
+                                "tsUpdated": get_jst_now_without_millisec_str(),
                             }
 
                             join_room(send_to)
