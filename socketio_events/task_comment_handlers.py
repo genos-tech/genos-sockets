@@ -27,6 +27,8 @@ def register_task_comment_events(socketio):
         access_token = request.headers.get("Authorization")
         
         method_type = data["method_type"]
+        
+        is_edited = False # Set to True when a comment is edited by PUT method
 
         if method_type == methodType.POST.value:
             # Insert a task comment
@@ -48,6 +50,7 @@ def register_task_comment_events(socketio):
                 "commentBody": response["comment_body"],
                 "tsSent": response["ts_sent_at"],
                 "senderId": response["sender"],
+                "isEdited": is_edited,
             }
 
         send_to = f"prj-{data["project_id"]}"
