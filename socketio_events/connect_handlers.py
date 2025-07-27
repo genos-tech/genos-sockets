@@ -62,7 +62,7 @@ def register_connect_events(socketio):
                 response = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
-                    url="project/getTeamProjects/",
+                    url="project/projects/",
                     queries={"attendee_id": connected_user_id, "team_id": team_id},
                 )
                 for project in response:
@@ -73,7 +73,9 @@ def register_connect_events(socketio):
                         )
                         join_room(f"prj-{project_id}")
                     else:
-                        error_msg = "projectId not found in a http request of api/v2/project/getTeamProjects/"
+                        error_msg = (
+                            "projectId not found in a http request of api/v2/project/projects/"
+                        )
                         logger.error(error_msg)
                         emit("param_error", {"message": error_msg})
 
