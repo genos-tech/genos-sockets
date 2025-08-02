@@ -289,6 +289,7 @@ def register_message_events(socketio):
                     "content": message_body,
                     "contentText": content_text,
                     "sender": sender,
+                    "reactions": {"myReactions": [], "allReactions": []},
                     "taskId": int(task_id) if task_id else None,
                     "taskStatus": task_status if task_status else None,
                     "tsSent": extract_ts_without_msec(ts_created),

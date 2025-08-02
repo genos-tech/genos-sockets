@@ -31,6 +31,7 @@ def register_thread_message_events(socketio):
 
         team_id = request.args.get("teamId")
         connected_user_name = request.args.get("userName")
+        connected_user_id = request.args.get("userId")
         access_token = request.headers.get("Authorization")
 
         method_type = data["methodType"]
@@ -139,8 +140,66 @@ def register_thread_message_events(socketio):
                 chat_group_name = dest_cg_name
 
             if do_nothing:
-                logger.debug("Do Nothing")
-                content = {"chatId": None}
+                if chat_type == 1:
+                    content = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="dm/threadMessage/",
+                        queries={
+                            "user_id": connected_user_id,
+                            "dm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": 1,
+                        },
+                    )
+                    content["isDm"] = True
+                elif chat_type == 2:
+                    content = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="gm/threadMessage/",
+                        queries={
+                            "user_id": connected_user_id,
+                            "dm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": 1,
+                        },
+                    )
+                    content["isDm"] = False
+                elif chat_type == 3:
+                    content = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="pm/threadMessage/",
+                        queries={
+                            "user_id": connected_user_id,
+                            "dm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": 1,
+                        },
+                    )
+                    content["isDm"] = False
+
+                content["isThread"] = True
+
+                if chat_type == 1:
+                    dm_partner_user = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="team/getTeamMemberInfo/",
+                        queries={
+                            "team_id": team_id,
+                            "user_id": dm_partner_user_id,
+                        },
+                    )
+                else:
+                    dm_partner_user = None
+
+                content["wsType"] = "chat"
+                content["chatType"] = chat_type
+                content["chatName"] = chat_group_name
+                content["dmPartnerUser"] = dm_partner_user
+
             else:
                 if chat_type == 1:
                     if method_type == methodType.POST.value:
