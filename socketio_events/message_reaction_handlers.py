@@ -14,8 +14,8 @@ from django_request_handlers.main_handler import methodType, http_request_with_t
 logger = CustomLogger.setup_logger()
 
 
-def register_reaction_events(socketio):
-    @socketio.on("reaction")
+def register_message_reaction_events(socketio):
+    @socketio.on("message_reaction")
     def handle_reaction(data):
         logger.info("================ Receive Task Comment ================")
         logger.debug("request.args:")
@@ -32,7 +32,7 @@ def register_reaction_events(socketio):
             response = http_request_with_token(
                 access_token=access_token, 
                 method=methodType.POST, 
-                url="reaction/", 
+                url="chat/reaction/", 
                 data={
                 "team_id": data["team_id"],
                 "sender_id": connected_user_id,
@@ -47,7 +47,7 @@ def register_reaction_events(socketio):
             response = http_request_with_token(
                 access_token=access_token, 
                 method=methodType.DELETE, 
-                url="reaction/", 
+                url="chat/reaction/", 
                 queries={
                 "team_id": data["team_id"],
                 "sender_id": connected_user_id,
