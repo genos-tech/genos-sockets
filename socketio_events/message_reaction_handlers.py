@@ -149,6 +149,7 @@ def register_message_reaction_events(socketio):
         )
 
         updated_message["wsType"] = "chat"
+        updated_message["isReactionUpdated"] = True
         updated_message["chatType"] = data["chat_type"]
         updated_message["chatName"] = data["chat_name"]
         updated_message["dmPartnerUser"] = dm_partner_user_id

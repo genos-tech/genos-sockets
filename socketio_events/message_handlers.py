@@ -278,6 +278,7 @@ def register_message_events(socketio):
 
                 content = {
                     "wsType": "chat",
+                    "isReactionUpdated": False,
                     "chatId": chat_id,
                     "systemUserId": system_user_id,
                     "messageId": int(message_id),

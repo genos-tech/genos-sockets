@@ -196,6 +196,7 @@ def register_thread_message_events(socketio):
                     dm_partner_user = None
 
                 content["wsType"] = "chat"
+                content["isReactionUpdated"] = False
                 content["chatType"] = chat_type
                 content["chatName"] = chat_group_name
                 content["dmPartnerUser"] = dm_partner_user
@@ -382,6 +383,7 @@ def register_thread_message_events(socketio):
 
                     content = {
                         "wsType": "chat",
+                        "isReactionUpdated": False,
                         "chatId": dest_cg_id,
                         "systemUserId": system_user_id,
                         "threadId": int(thread_id),

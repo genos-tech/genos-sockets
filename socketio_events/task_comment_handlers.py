@@ -42,6 +42,7 @@ def register_task_comment_events(socketio):
 
             response_data = {
                 "wsType": "task",
+                "isReactionUpdated": False,
                 "projectId": data["project_id"],
                 "taskId": response["task"],
                 "commentId": response["comment_id"],

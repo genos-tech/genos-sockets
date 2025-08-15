@@ -143,6 +143,7 @@ def register_join_events(socketio):
 
                             content = {
                                 "wsType": "chat",
+                                "isReactionUpdated": False,
                                 "chatId": joining_chat_id,
                                 "messageId": 1,
                                 "chatName": joining_chat_name,
