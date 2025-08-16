@@ -7,13 +7,10 @@ from flask_socketio import send, emit
 from flask import request
 from pprint import pprint
 
-from utils.common import (
-    get_jst_now_millisec_str,
-    extract_ts_without_msec,
-    get_jst_now_without_millisec_str,
-)
+from utils.common import get_jst_now_millisec_str, extract_ts_without_msec
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.mention_handler import new_mentions, update_mentions
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
 
@@ -115,7 +112,7 @@ def register_thread_message_events(socketio):
                         queries={"gm_id": dest_cg_id, "thread_id": thread_id},
                     )
                     res = response["gm_thread_exists"]
-                elif chat_type == 3:
+                elif chat_type in [3, 4]:
                     # Check PM thread existence
                     response = http_request_with_token(
                         access_token=access_token,
@@ -166,13 +163,14 @@ def register_thread_message_events(socketio):
                         },
                     )
                     content["isDm"] = False
-                elif chat_type == 3:
+                elif chat_type in [3, 4]:
                     content = http_request_with_token(
                         access_token=access_token,
                         method=methodType.GET,
                         url="pm/threadMessage/",
                         queries={
                             "user_id": connected_user_id,
+                            "project_id": dest_cg_id,
                             "dm_id": dest_cg_id,
                             "thread_id": thread_id,
                             "message_id": 1,
@@ -229,6 +227,18 @@ def register_thread_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
 
+                        new_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
+
                     elif method_type == methodType.PUT.value:
                         # update a dm thread message
                         data = {
@@ -249,6 +259,18 @@ def register_thread_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
                         is_edited = True
+
+                        update_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            queries={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
 
                 elif chat_type == 2:
                     if method_type == methodType.POST.value:
@@ -276,6 +298,18 @@ def register_thread_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
 
+                        new_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
+
                     elif method_type == methodType.PUT.value:
                         # update a gm thread message
                         data = {
@@ -297,7 +331,19 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                elif chat_type == 3:
+                        update_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            queries={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
+
+                elif chat_type in [3, 4]:
                     if system_user_id:
                         sender_user_id = system_user_id
 
@@ -327,6 +373,18 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         thread_id = int(response["thread_id"])
 
+                        new_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
+
                     elif method_type == methodType.PUT.value:
                         # update a pm thread message
                         data = {
@@ -347,6 +405,18 @@ def register_thread_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
                         is_edited = True
+
+                        update_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            queries={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
 
                 if message_id not in [None, -1]:
                     try:
@@ -412,6 +482,8 @@ def register_thread_message_events(socketio):
                 case 2:
                     send_to = f"gm-{dest_cg_id}"
                 case 3:
+                    send_to = f"prj-{dest_cg_id}"
+                case 4:
                     send_to = f"prj-{dest_cg_id}"
 
             if send_to:

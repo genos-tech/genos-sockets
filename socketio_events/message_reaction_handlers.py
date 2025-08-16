@@ -84,7 +84,7 @@ def register_message_reaction_events(socketio):
                     },
                 )
                 updated_message["isDm"] = False
-            elif int(data["chat_type"]) == 3:
+            elif int(data["chat_type"]) in [3, 4]:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
@@ -125,7 +125,7 @@ def register_message_reaction_events(socketio):
                     },
                 )
                 updated_message["isDm"] = False
-            elif int(data["chat_type"]) == 3:
+            elif int(data["chat_type"]) in [3, 4]:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
@@ -164,6 +164,8 @@ def register_message_reaction_events(socketio):
             case 2:
                 send_to = f"gm-{data["chat_id"]}"
             case 3:
+                send_to = f"prj-{data["chat_id"]}"
+            case 4:
                 send_to = f"prj-{data["chat_id"]}"
 
         if send_to:

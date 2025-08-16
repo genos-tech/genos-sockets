@@ -7,13 +7,10 @@ from flask_socketio import send, emit
 from flask import request
 from pprint import pprint
 
-from utils.common import (
-    get_jst_now_millisec_str,
-    extract_ts_without_msec,
-    get_jst_now_without_millisec_str,
-)
+from utils.common import get_jst_now_millisec_str, extract_ts_without_msec
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.mention_handler import new_mentions, update_mentions
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
 
@@ -122,6 +119,19 @@ def register_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["message_id"])
                         chat_id = dest_cg_id
+
+                        new_mentions(
+                            access_token=access_token,
+                            message_body=message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": chat_id,
+                                "is_thread_binary": 0,
+                                "message_id": message_id,
+                            },
+                        )
+
                     elif method_type == methodType.PUT.value:
                         # update a dm message
                         if message_id_for_put_method:
@@ -142,6 +152,19 @@ def register_message_events(socketio):
                             message_id = int(response["message_id"])
                             chat_id = dest_cg_id
                             is_edited = True
+
+                            update_mentions(
+                                access_token=access_token,
+                                message_body=message_body,
+                                queries={
+                                    "team_id": team_id,
+                                    "chat_type": chat_type,
+                                    "chat_id": chat_id,
+                                    "is_thread_binary": 0,
+                                    "message_id": message_id,
+                                },
+                            )
+
                         else:
                             logger.error("messageIdForPut is required.")
 
@@ -169,6 +192,18 @@ def register_message_events(socketio):
                         message_id = int(response["message_id"])
                         chat_id = dest_cg_id
 
+                        new_mentions(
+                            access_token=access_token,
+                            message_body=message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": chat_id,
+                                "is_thread_binary": 0,
+                                "message_id": message_id,
+                            },
+                        )
+
                     elif method_type == methodType.PUT.value:
                         # update a gm message
                         if message_id_for_put_method:
@@ -189,10 +224,23 @@ def register_message_events(socketio):
                             message_id = int(response["message_id"])
                             chat_id = dest_cg_id
                             is_edited = True
+
+                            update_mentions(
+                                access_token=access_token,
+                                message_body=message_body,
+                                queries={
+                                    "team_id": team_id,
+                                    "chat_type": chat_type,
+                                    "chat_id": chat_id,
+                                    "is_thread_binary": 0,
+                                    "message_id": message_id,
+                                },
+                            )
+
                         else:
                             logger.error("messageIdForPut is required.")
 
-                elif chat_type == 3:
+                elif chat_type in [3, 4]:
                     # If `system_user_id` is passed from frontend, a message is coming from system.
                     # Not from actual users.
                     if system_user_id:
@@ -222,6 +270,19 @@ def register_message_events(socketio):
                         ts_created = response["ts_sent_at"]
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["message_id"])
+                        chat_id = dest_cg_id
+
+                        new_mentions(
+                            access_token=access_token,
+                            message_body=message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": chat_id,
+                                "is_thread_binary": 0,
+                                "message_id": message_id,
+                            },
+                        )
 
                     elif method_type == methodType.PUT.value:
                         # Update a pm message
@@ -241,7 +302,21 @@ def register_message_events(socketio):
                             ts_created = response["ts_sent_at"]
                             ts_updated = response["ts_updated_at"]
                             message_id = int(response["message_id"])
+                            chat_id = dest_cg_id
                             is_edited = True
+
+                            update_mentions(
+                                access_token=access_token,
+                                message_body=message_body,
+                                queries={
+                                    "team_id": team_id,
+                                    "chat_type": chat_type,
+                                    "chat_id": chat_id,
+                                    "is_thread_binary": 0,
+                                    "message_id": message_id,
+                                },
+                            )
+
                         else:
                             logger.error("Either task_id or messageIdForPut is required at least.")
 
@@ -305,6 +380,8 @@ def register_message_events(socketio):
                     case 2:
                         send_to = f"gm-{dest_cg_id}"
                     case 3:
+                        send_to = f"prj-{dest_cg_id}"
+                    case 4:
                         send_to = f"prj-{dest_cg_id}"
 
                 if send_to:

@@ -9,6 +9,7 @@ from pprint import pprint
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
+from utils.mention_handler import new_task_comment_mentions, update_task_comment_mentions
 
 
 logger = CustomLogger.setup_logger()
@@ -23,6 +24,7 @@ def register_task_comment_events(socketio):
         logger.debug("data:")
         pprint(data)
         
+        team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         access_token = request.headers.get("Authorization")
         
@@ -39,6 +41,17 @@ def register_task_comment_events(socketio):
                     "sender_id": connected_user_id,
                     "comment_body": data["comment_body"]
             })
+            
+            new_task_comment_mentions(
+                access_token=access_token,
+                comment_body=data["comment_body"],
+                post_data={
+                    "team_id": team_id,
+                    "task_id": data["task_id"],
+                    "is_thread_binary": 0,
+                    "comment_id": response["comment_id"],
+                },
+            )
 
             response_data = {
                 "wsType": "task",
@@ -64,6 +77,17 @@ def register_task_comment_events(socketio):
                     "comment_id": data["comment_id"],
                     "comment_body": data["comment_body"]
             })
+            
+            update_task_comment_mentions(
+                access_token=access_token,
+                comment_body=data["comment_body"],
+                queries={
+                    "team_id": team_id,
+                    "task_id": data["task_id"],
+                    "is_thread_binary": 0,
+                    "comment_id": response["comment_id"],
+                },
+            )
 
             response_data = {
                 "wsType": "task",
