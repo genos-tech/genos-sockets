@@ -34,7 +34,6 @@ def register_message_events(socketio):
         message_body = data["message"]
         dest_cg_name = data["destCGName"]
         dest_cg_id = int(data["destCGId"])
-        is_dm = data["isDm"]
         chat_type = int(data["chatType"])
         dm_partner_user_id = data["dmPartnerUserId"]
         task_id = data["taskId"]
@@ -355,7 +354,6 @@ def register_message_events(socketio):
                     "systemUserId": system_user_id,
                     "messageId": int(message_id),
                     "chatName": dest_cg_name,
-                    "isDm": is_dm,
                     "chatType": chat_type,
                     "dmPartnerUser": receiver,
                     "isThread": False,

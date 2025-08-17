@@ -76,7 +76,6 @@ def register_message_reaction_events(socketio):
                         "message_id": data["message_id"]
                     },
                 )
-                updated_message["isDm"] = True
             elif int(data["chat_type"]) == 2:
                 updated_message = http_request_with_token(
                     access_token=access_token,
@@ -88,7 +87,6 @@ def register_message_reaction_events(socketio):
                         "message_id": data["message_id"]
                     },
                 )
-                updated_message["isDm"] = False
             elif int(data["chat_type"]) in [3, 4]:
                 updated_message = http_request_with_token(
                     access_token=access_token,
@@ -100,7 +98,6 @@ def register_message_reaction_events(socketio):
                         "message_id": data["message_id"]
                     },
                 )
-                updated_message["isDm"] = False
             
             updated_message["isThread"] = False
         else:
@@ -116,7 +113,6 @@ def register_message_reaction_events(socketio):
                         "message_id": data["message_id"]
                     },
                 )
-                updated_message["isDm"] = True
             elif int(data["chat_type"]) == 2:
                 updated_message = http_request_with_token(
                     access_token=access_token,
@@ -129,7 +125,6 @@ def register_message_reaction_events(socketio):
                         "message_id": data["message_id"]
                     },
                 )
-                updated_message["isDm"] = False
             elif int(data["chat_type"]) in [3, 4]:
                 updated_message = http_request_with_token(
                     access_token=access_token,
@@ -142,7 +137,6 @@ def register_message_reaction_events(socketio):
                         "message_id": data["message_id"]
                     },
                 )
-                updated_message["isDm"] = False
                 
             updated_message["isThread"] = True
             

@@ -41,7 +41,6 @@ def register_thread_message_events(socketio):
             data["rootMessageReceiverId"] if data["rootMessageReceiverId"] else None
         )
         thread_id = int(data["threadId"]) if data["threadId"] else None
-        is_dm = bool(data["isDm"])
         chat_type = int(data["chatType"])
         dm_partner_user_id = data["dmPartnerUserId"]
         thread_message_body = data["threadMessage"]
@@ -151,7 +150,6 @@ def register_thread_message_events(socketio):
                             "message_id": 1,
                         },
                     )
-                    content["isDm"] = True
                 elif chat_type == 2:
                     content = http_request_with_token(
                         access_token=access_token,
@@ -164,7 +162,6 @@ def register_thread_message_events(socketio):
                             "message_id": 1,
                         },
                     )
-                    content["isDm"] = False
                 elif chat_type in [3, 4]:
                     content = http_request_with_token(
                         access_token=access_token,
@@ -178,7 +175,6 @@ def register_thread_message_events(socketio):
                             "message_id": 1,
                         },
                     )
-                    content["isDm"] = False
 
                 content["isThread"] = True
 
@@ -456,7 +452,6 @@ def register_thread_message_events(socketio):
                         "threadId": int(thread_id),
                         "messageId": message_id,
                         "chatName": chat_group_name,
-                        "isDm": is_dm,
                         "chatType": chat_type,
                         "dmPartnerUser": receiver,
                         "isThread": True,
