@@ -11,6 +11,10 @@ from socketio_events.join_handlers import register_join_events
 from socketio_events.message_handlers import register_message_events
 from socketio_events.task_comment_handlers import register_task_comment_events
 from socketio_events.thread_message_handlers import register_thread_message_events
+from socketio_events.message_reaction_handlers import register_message_reaction_events
+from socketio_events.task_comment_reaction_handlers import (
+    register_task_comment_reaction_events,
+)
 
 logger = CustomLogger.setup_logger()
 
@@ -35,6 +39,8 @@ register_join_events(socketio)
 register_message_events(socketio)
 register_task_comment_events(socketio)
 register_thread_message_events(socketio)
+register_message_reaction_events(socketio)
+register_task_comment_reaction_events(socketio)
 
 if __name__ == "__main__":
     socketio.run(app, debug=True, port=8889, host="0.0.0.0")

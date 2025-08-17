@@ -7,13 +7,10 @@ from flask_socketio import send, emit
 from flask import request
 from pprint import pprint
 
-from utils.common import (
-    get_jst_now_millisec_str,
-    extract_ts_without_msec,
-    get_jst_now_without_millisec_str,
-)
+from utils.common import get_jst_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.mention_handler import new_mentions, update_mentions
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
 
@@ -31,6 +28,7 @@ def register_thread_message_events(socketio):
 
         team_id = request.args.get("teamId")
         connected_user_name = request.args.get("userName")
+        connected_user_id = request.args.get("userId")
         access_token = request.headers.get("Authorization")
 
         method_type = data["methodType"]
@@ -55,6 +53,8 @@ def register_thread_message_events(socketio):
         system_user_id = data["systemUserId"]
 
         message_id_for_put_method = data["messageIdForPut"]
+
+        activity = None
 
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
@@ -114,7 +114,7 @@ def register_thread_message_events(socketio):
                         queries={"gm_id": dest_cg_id, "thread_id": thread_id},
                     )
                     res = response["gm_thread_exists"]
-                elif chat_type == 3:
+                elif chat_type in [3, 4]:
                     # Check PM thread existence
                     response = http_request_with_token(
                         access_token=access_token,
@@ -139,9 +139,70 @@ def register_thread_message_events(socketio):
                 chat_group_name = dest_cg_name
 
             if do_nothing:
-                logger.debug("Do Nothing")
-                content = {"chatId": None}
+                if chat_type == 1:
+                    content = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="dm/threadMessage/",
+                        queries={
+                            "user_id": connected_user_id,
+                            "dm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": 1,
+                        },
+                    )
+                    content["isDm"] = True
+                elif chat_type == 2:
+                    content = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="gm/threadMessage/",
+                        queries={
+                            "user_id": connected_user_id,
+                            "dm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": 1,
+                        },
+                    )
+                    content["isDm"] = False
+                elif chat_type in [3, 4]:
+                    content = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="pm/threadMessage/",
+                        queries={
+                            "user_id": connected_user_id,
+                            "project_id": dest_cg_id,
+                            "dm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": 1,
+                        },
+                    )
+                    content["isDm"] = False
+
+                content["isThread"] = True
+
+                if chat_type == 1:
+                    dm_partner_user = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="team/getTeamMemberInfo/",
+                        queries={
+                            "team_id": team_id,
+                            "user_id": dm_partner_user_id,
+                        },
+                    )
+                else:
+                    dm_partner_user = None
+
+                content["wsType"] = "chat"
+                content["isReactionUpdated"] = False
+                content["chatType"] = chat_type
+                content["chatName"] = chat_group_name
+                content["dmPartnerUser"] = dm_partner_user
+
             else:
+                is_me_mentioned = False
                 if chat_type == 1:
                     if method_type == methodType.POST.value:
                         # insert a dm thread message
@@ -169,6 +230,19 @@ def register_thread_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
 
+                        mentioned_user_ids = new_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
+                        is_me_mentioned = sender_user_id in mentioned_user_ids
+
                     elif method_type == methodType.PUT.value:
                         # update a dm thread message
                         data = {
@@ -189,6 +263,19 @@ def register_thread_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
                         is_edited = True
+
+                        deleted_user_ids, newly_added_user_ids = update_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            queries={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
+                        is_me_mentioned = sender_user_id in newly_added_user_ids
 
                 elif chat_type == 2:
                     if method_type == methodType.POST.value:
@@ -216,6 +303,19 @@ def register_thread_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
 
+                        mentioned_user_ids = new_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
+                        is_me_mentioned = sender_user_id in mentioned_user_ids
+
                     elif method_type == methodType.PUT.value:
                         # update a gm thread message
                         data = {
@@ -237,7 +337,20 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                elif chat_type == 3:
+                        deleted_user_ids, newly_added_user_ids = update_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            queries={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
+                        is_me_mentioned = sender_user_id in newly_added_user_ids
+
+                elif chat_type in [3, 4]:
                     if system_user_id:
                         sender_user_id = system_user_id
 
@@ -267,6 +380,19 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         thread_id = int(response["thread_id"])
 
+                        mentioned_user_ids = new_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
+                        )
+                        is_me_mentioned = sender_user_id in mentioned_user_ids
+
                     elif method_type == methodType.PUT.value:
                         # update a pm thread message
                         data = {
@@ -288,20 +414,21 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                if message_id not in [None, -1]:
-                    try:
-                        content_text_list = []
-                        for c in thread_message_body[0]["content"]:
-                            if "text" in c:
-                                content_text_list.append(c["text"])
-                            elif "href" in c:
-                                content_text_list.append(c["content"][0]["text"])
-                        content_text = " ".join(content_text_list)
-                    except:
-                        logger.error(
-                            "Thread message body not found: {}".format(thread_message_body)
+                        deleted_user_ids, newly_added_user_ids = update_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            queries={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "message_id": message_id,
+                            },
                         )
-                        content_text = "Failed to get text..."
+                        is_me_mentioned = sender_user_id in newly_added_user_ids
+
+                if message_id not in [None, -1]:
+                    content_text = generate_first_line(thread_message_body[0])
 
                     # Get user info
                     sender = http_request_with_token(
@@ -323,6 +450,7 @@ def register_thread_message_events(socketio):
 
                     content = {
                         "wsType": "chat",
+                        "isReactionUpdated": False,
                         "chatId": dest_cg_id,
                         "systemUserId": system_user_id,
                         "threadId": int(thread_id),
@@ -337,12 +465,50 @@ def register_thread_message_events(socketio):
                         "sender": sender,
                         "taskId": int(task_id) if task_id else None,
                         "taskStatus": None,
-                        "tsSent": extract_ts_without_msec(ts_created),
-                        "tsUpdated": extract_ts_without_msec(ts_updated),
+                        "tsSent": ts_created,
+                        "tsUpdated": ts_updated,
                         "isEdited": is_edited,
                     }
                 else:
                     content = {"chatId": None}
+
+                if is_me_mentioned:
+                    ACTIVITY_TYPE = 3
+                else:
+                    ACTIVITY_TYPE = 1
+                IS_THREAD = 1
+                activity = {
+                    "wsType": "activity",
+                    "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
+                        activity_type=ACTIVITY_TYPE,
+                        chat_type=chat_type,
+                        chat_id=dest_cg_id,
+                        is_thread=IS_THREAD,
+                        message_id=message_id,
+                    ),
+                    "activityType": ACTIVITY_TYPE,
+                    "chatType": chat_type,
+                    "chatId": int(dest_cg_id),
+                    "chatName": dest_cg_name,
+                    "dmPartnerUser": receiver,
+                    "isThread": IS_THREAD == 1,
+                    "threadId": int(thread_id),
+                    "messageId": int(message_id),
+                    "messageUniqueKey": f"{dest_cg_id}-{thread_id}",
+                    "threadMessageUniqueKey": f"{dest_cg_id}-{thread_id}-{message_id}",
+                    "taskId": int(task_id) if task_id else None,
+                    "project": {
+                        "projectId": int(dest_cg_id),
+                        "projectName": dest_cg_name,
+                        "isJoined": True if task_id else False,
+                        "systemUserId": "",
+                    },
+                    "firstLineContent": content_text,
+                    "latestReaction": {"emoji": "", "senderName": "", "tsSent": ""},
+                    "sender": sender,
+                    "reactions": {"myReactions": [], "allReactions": []},
+                    "tsSent": ts_created,
+                }
 
             send_to = None
             match chat_type:
@@ -352,11 +518,16 @@ def register_thread_message_events(socketio):
                     send_to = f"gm-{dest_cg_id}"
                 case 3:
                     send_to = f"prj-{dest_cg_id}"
+                case 4:
+                    send_to = f"prj-{dest_cg_id}"
 
             if send_to:
                 logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
                 send(content, to=send_to, callback=acknowledge)
                 pprint(content)
+                if activity:
+                    send(activity, to=send_to, callback=acknowledge)
+                    pprint(activity)
             else:
                 logger.info(
                     f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
