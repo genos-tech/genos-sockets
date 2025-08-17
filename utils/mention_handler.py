@@ -29,19 +29,24 @@ class extractMentionedUsers:
 def new_mentions(access_token: str, message_body: list, post_data: dict):
     extract_user_handler = extractMentionedUsers()
     extract_user_handler.extract(message_body)
-    http_request_with_token(
-        access_token=access_token,
-        method=methodType.POST,
-        url="chat/mention/",
-        data={
-            "team_id": post_data["team_id"],
-            "chat_type": post_data["chat_type"],
-            "chat_id": post_data["chat_id"],
-            "is_thread_binary": post_data["is_thread_binary"],
-            "message_id": post_data["message_id"],
-            "mentioned_user_ids": extract_user_handler.mentioned_user_ids,
-        },
-    )
+    mentioned_user_ids = extract_user_handler.mentioned_user_ids
+
+    if len(extract_user_handler.mentioned_user_ids) > 0:
+        http_request_with_token(
+            access_token=access_token,
+            method=methodType.POST,
+            url="chat/mention/",
+            data={
+                "team_id": post_data["team_id"],
+                "chat_type": post_data["chat_type"],
+                "chat_id": post_data["chat_id"],
+                "is_thread_binary": post_data["is_thread_binary"],
+                "message_id": post_data["message_id"],
+                "mentioned_user_ids": mentioned_user_ids,
+            },
+        )
+
+    return mentioned_user_ids
 
 
 def update_mentions(access_token: str, message_body: list, queries: dict):
@@ -62,8 +67,8 @@ def update_mentions(access_token: str, message_body: list, queries: dict):
     extract_user_handler.extract(message_body)
     latest_mentioned_users = extract_user_handler.mentioned_user_ids
 
-    deleted_users = list(set(last_mentioned_users) - set(latest_mentioned_users))
-    if len(deleted_users) > 0:
+    deleted_user_ids = list(set(last_mentioned_users) - set(latest_mentioned_users))
+    if len(deleted_user_ids) > 0:
         http_request_with_token(
             access_token=access_token,
             method=methodType.DELETE,
@@ -74,12 +79,12 @@ def update_mentions(access_token: str, message_body: list, queries: dict):
                 "chat_id": queries["chat_id"],
                 "is_thread_binary": queries["is_thread_binary"],
                 "message_id": queries["message_id"],
-                "mentioned_user_ids": ",".join(deleted_users),
+                "mentioned_user_ids": ",".join(deleted_user_ids),
             },
         )
 
-    newly_added_users = list(set(latest_mentioned_users) - set(last_mentioned_users))
-    if len(newly_added_users) > 0:
+    newly_added_user_ids = list(set(latest_mentioned_users) - set(last_mentioned_users))
+    if len(newly_added_user_ids) > 0:
         http_request_with_token(
             access_token=access_token,
             method=methodType.POST,
@@ -90,28 +95,35 @@ def update_mentions(access_token: str, message_body: list, queries: dict):
                 "chat_id": queries["chat_id"],
                 "is_thread_binary": queries["is_thread_binary"],
                 "message_id": queries["message_id"],
-                "mentioned_user_ids": newly_added_users,
+                "mentioned_user_ids": newly_added_user_ids,
             },
         )
+    return deleted_user_ids, newly_added_user_ids
 
 
 def new_task_comment_mentions(access_token: str, comment_body: list, post_data: dict):
     extract_user_handler = extractMentionedUsers()
     extract_user_handler.extract(comment_body)
-    http_request_with_token(
-        access_token=access_token,
-        method=methodType.POST,
-        url="task/comment/mention/",
-        data={
-            "team_id": post_data["team_id"],
-            "task_id": post_data["task_id"],
-            "comment_id": post_data["comment_id"],
-            "mentioned_user_ids": extract_user_handler.mentioned_user_ids,
-        },
-    )
+    mentioned_user_ids = extract_user_handler.mentioned_user_ids
+
+    if len(extract_user_handler.mentioned_user_ids) > 0:
+        http_request_with_token(
+            access_token=access_token,
+            method=methodType.POST,
+            url="task/comment/mention/",
+            data={
+                "team_id": post_data["team_id"],
+                "task_id": post_data["task_id"],
+                "comment_id": post_data["comment_id"],
+                "mentioned_user_ids": mentioned_user_ids,
+            },
+        )
+
+    return mentioned_user_ids
 
 
 def update_task_comment_mentions(access_token: str, comment_body: list, queries: dict):
+
     last_mentioned_users = http_request_with_token(
         access_token=access_token,
         method=methodType.GET,
@@ -127,8 +139,8 @@ def update_task_comment_mentions(access_token: str, comment_body: list, queries:
     extract_user_handler.extract(comment_body)
     latest_mentioned_users = extract_user_handler.mentioned_user_ids
 
-    deleted_users = list(set(last_mentioned_users) - set(latest_mentioned_users))
-    if len(deleted_users) > 0:
+    deleted_user_ids = list(set(last_mentioned_users) - set(latest_mentioned_users))
+    if len(deleted_user_ids) > 0:
         http_request_with_token(
             access_token=access_token,
             method=methodType.DELETE,
@@ -137,12 +149,12 @@ def update_task_comment_mentions(access_token: str, comment_body: list, queries:
                 "team_id": queries["team_id"],
                 "task_id": queries["task_id"],
                 "comment_id": queries["comment_id"],
-                "mentioned_user_ids": ",".join(deleted_users),
+                "mentioned_user_ids": ",".join(deleted_user_ids),
             },
         )
 
-    newly_added_users = list(set(latest_mentioned_users) - set(last_mentioned_users))
-    if len(newly_added_users) > 0:
+    newly_added_user_ids = list(set(latest_mentioned_users) - set(last_mentioned_users))
+    if len(newly_added_user_ids) > 0:
         http_request_with_token(
             access_token=access_token,
             method=methodType.POST,
@@ -151,6 +163,8 @@ def update_task_comment_mentions(access_token: str, comment_body: list, queries:
                 "team_id": queries["team_id"],
                 "task_id": queries["task_id"],
                 "comment_id": queries["comment_id"],
-                "mentioned_user_ids": newly_added_users,
+                "mentioned_user_ids": newly_added_user_ids,
             },
         )
+
+    return deleted_user_ids, newly_added_user_ids

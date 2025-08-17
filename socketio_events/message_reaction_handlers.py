@@ -6,6 +6,7 @@ from flask_socketio import send
 from flask import  request
 from pprint import pprint
 
+from utils.common import get_utc_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
@@ -24,9 +25,12 @@ def register_message_reaction_events(socketio):
         pprint(data)
         
         connected_user_id = request.args.get("userId")
+        connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
         
         method_type = data["method_type"]
+        current_emojis = list(data["current_emojis"])
+        is_reaction_deleted = False
 
         if method_type == methodType.POST.value:
             response = http_request_with_token(
@@ -44,6 +48,7 @@ def register_message_reaction_events(socketio):
             })
         
         elif method_type == methodType.DELETE.value:
+            is_reaction_deleted  = True
             response = http_request_with_token(
                 access_token=access_token, 
                 method=methodType.DELETE, 
@@ -156,6 +161,46 @@ def register_message_reaction_events(socketio):
         updated_message["sender"] = updated_message["sender"]
         updated_message["isEdited"] = True
         
+        if is_reaction_deleted == False:
+            ACTIVITY_TYPE = 2
+            tsNow = get_utc_now_millisec_str()
+            is_thread = int(data["is_thread_binary"])
+            current_emojis.append({
+                        "id": int(response["reaction_id"]),
+                        "emoji": data["reaction_emoji"],
+                        "sender": {
+                            "userName": connected_user_name,
+                            "userId": connected_user_id,
+                            "avatarImgPath": "",
+                        },
+                        "tsSent": tsNow,
+                    })
+            activity = {
+                "wsType": "activity",
+                "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
+                    activity_type=ACTIVITY_TYPE,
+                    chat_type=data["chat_type"],
+                    chat_id=data["chat_id"],
+                    is_thread=is_thread,
+                    message_id=data["message_id"],
+                ),
+                "activityType": ACTIVITY_TYPE,
+                "chatType": data["chat_type"],
+                "chatId": int(data["chat_id"]),
+                "chatName": data["chat_name"],
+                "dmPartnerUser": dm_partner_user_id,
+                "isThread": is_thread == 1,
+                "threadId": data["thread_id"] if is_thread == 1 else -1,
+                "messageId": int(data["message_id"]),
+                "messageUniqueKey": f"{data["chat_id"]}-{data["message_id"]}",
+                "threadMessageUniqueKey": "",
+                "taskId": None,
+                "firstLineContent": generate_first_line(data["message_body"][0]),
+                "latestReaction": {"emoji": data["reaction_emoji"], "senderName": connected_user_name, "tsSent": tsNow},
+                "sender": {"userName": "", "userId": "", "avatarImgPath": ""},
+                "reactions": {"myReactions": current_emojis, "allReactions": current_emojis},
+                "tsSent": tsNow
+            }
 
         send_to = None
         match int(data["chat_type"]):
@@ -172,6 +217,10 @@ def register_message_reaction_events(socketio):
             logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
             send(updated_message, to=send_to, callback=acknowledge)
             pprint(updated_message)
+            
+            if is_reaction_deleted == False:
+                send(activity, to=send_to, callback=acknowledge)
+                pprint(activity)
         else:
             logger.info(
                 f"Failed to set `send_to` variable due to unexpected `chat_type`: {data["chat_type"]}"

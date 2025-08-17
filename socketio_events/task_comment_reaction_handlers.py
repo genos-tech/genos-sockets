@@ -6,6 +6,7 @@ from flask_socketio import send
 from flask import  request
 from pprint import pprint
 
+from utils.common import get_utc_now_millisec_str,generate_first_line
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
@@ -24,9 +25,11 @@ def register_task_comment_reaction_events(socketio):
         pprint(data)
         
         connected_user_id = request.args.get("userId")
+        connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
         
         method_type = data["method_type"]
+        project_name = data["project_name"]
 
         if method_type == methodType.POST.value:
             response = http_request_with_token(
@@ -54,6 +57,53 @@ def register_task_comment_reaction_events(socketio):
                 "reaction_emoji": data["reaction_emoji"]
             })
         
+        ACTIVITY_TYPE = 2
+        IS_THREAD = 0
+        CHAT_TYPE =  4
+        tsNow = get_utc_now_millisec_str()
+        reaction = {
+                    "id": int(response["reaction_id"]),
+                    "emoji": data["reaction_emoji"],
+                    "sender": {
+                        "userName": connected_user_name,
+                        "userId": connected_user_id,
+                        "avatarImgPath": "",
+                    },
+                    "tsSent": tsNow,
+                }
+        activity = {
+            "wsType": "activity",
+            "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
+                activity_type=ACTIVITY_TYPE,
+                chat_type=CHAT_TYPE,
+                chat_id=data["project_id"],
+                is_thread=IS_THREAD,
+                message_id=response["comment_id"],
+            ),
+            "activityType": ACTIVITY_TYPE,
+            "chatType": CHAT_TYPE,
+            "chatId": int(data["project_id"]),
+            "chatName": project_name,
+            "dmPartnerUser": {"userName": "", "userId": "", "avatarImgPath": ""},
+            "isThread": IS_THREAD == 1,
+            "threadId": -1,
+            "messageId": int(response["comment_id"]),
+            "messageUniqueKey": f"{data["project_id"]}-{data["task_id"]}",
+            "threadMessageUniqueKey": "",
+            "taskId": int(data["task_id"]) if data["task_id"] else None,
+            "project": {
+                "projectId": int(data["project_id"]),
+                "projectName": project_name,
+                "isJoined": True,
+                "systemUserId": None,
+            },
+            "firstLineContent": generate_first_line(data["comment_body"][0]),
+            "latestReaction": {"emoji": data["reaction_emoji"], "senderName": connected_user_name, "tsSent": tsNow},
+            "sender": {"userName": connected_user_name, "userId": connected_user_id, "avatarImgPath": ""},
+            "reactions": {"myReactions": [reaction], "allReactions": [reaction]},
+            "tsSent": tsNow,
+        }
+        
         send_to = f"prj-{data["project_id"]}"
         logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
-        send({"result":"Task comment reacted","wsType":"task"}, to=send_to, callback=acknowledge)
+        send(activity, to=send_to, callback=acknowledge)
