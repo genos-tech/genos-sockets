@@ -58,6 +58,7 @@ def register_message_reaction_events(socketio):
                 "sender_id": connected_user_id,
                 "chat_type": data["chat_type"],
                 "chat_id": data["chat_id"],
+                "thread_id": data["thread_id"],
                 "message_id": data["message_id"],
                 "is_thread_binary": data["is_thread_binary"],
                 "reaction_emoji": data["reaction_emoji"]
@@ -140,20 +141,33 @@ def register_message_reaction_events(socketio):
                 
             updated_message["isThread"] = True
             
-        dm_partner_user_id = http_request_with_token(
-            access_token=access_token,
-            method=methodType.GET,
-            url="team/getTeamMemberInfo/",
-            queries={"team_id": data["team_id"], "user_id": data["dm_partner_user_id"]},
-        )
+        if  int(data["chat_type"]) == 1:
+            dm_partner_user = http_request_with_token(
+                access_token=access_token,
+                method=methodType.GET,
+                url="team/getTeamMemberInfo/",
+                queries={"team_id": data["team_id"], "user_id": data["dm_partner_user_id"]},
+            )
+        else:
+            dm_partner_user = None
+            
+        if int(data["chat_type"]) in [3, 4]:
+            sender = http_request_with_token(
+                access_token=access_token,
+                method=methodType.GET,
+                url="team/getTeamMemberInfo/",
+                queries={"team_id": data["team_id"], "user_id": connected_user_id},
+            )
+        else:
+            sender = updated_message["sender"]
 
         updated_message["wsType"] = "chat"
         updated_message["isReactionUpdated"] = True
         updated_message["chatType"] = data["chat_type"]
         updated_message["chatName"] = data["chat_name"]
-        updated_message["dmPartnerUser"] = dm_partner_user_id
-        updated_message["sender"] = updated_message["sender"]
-        updated_message["isEdited"] = True
+        updated_message["dmPartnerUser"] = dm_partner_user
+        updated_message["sender"] = sender
+        updated_message["isEdited"] = False
         
         if is_reaction_deleted == False:
             ACTIVITY_TYPE = 2
@@ -182,7 +196,7 @@ def register_message_reaction_events(socketio):
                 "chatType": data["chat_type"],
                 "chatId": int(data["chat_id"]),
                 "chatName": data["chat_name"],
-                "dmPartnerUser": dm_partner_user_id,
+                "dmPartnerUser": dm_partner_user,
                 "isThread": is_thread == 1,
                 "threadId": data["thread_id"] if is_thread == 1 else -1,
                 "messageId": int(data["message_id"]),
