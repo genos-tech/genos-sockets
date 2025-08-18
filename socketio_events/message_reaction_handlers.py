@@ -167,7 +167,7 @@ def register_message_reaction_events(socketio):
         updated_message["chatName"] = data["chat_name"]
         updated_message["dmPartnerUser"] = dm_partner_user
         updated_message["sender"] = sender
-        updated_message["isEdited"] = False
+        updated_message["isEdited"] = True
         
         if is_reaction_deleted == False:
             ACTIVITY_TYPE = 2
