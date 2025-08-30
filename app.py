@@ -8,6 +8,7 @@ from utils.custom_logger import CustomLogger
 from socketio_events.connect_handlers import register_connect_events
 from socketio_events.disconnect_handlers import register_disconnect_events
 from socketio_events.join_handlers import register_join_events
+from socketio_events.join_team_request_handlers import register_join_team_request_events
 from socketio_events.message_handlers import register_message_events
 from socketio_events.task_comment_handlers import register_task_comment_events
 from socketio_events.thread_message_handlers import register_thread_message_events
@@ -36,6 +37,7 @@ def make_session_permanent():
 register_connect_events(socketio)
 register_disconnect_events(socketio)
 register_join_events(socketio)
+register_join_team_request_events(socketio)
 register_message_events(socketio)
 register_task_comment_events(socketio)
 register_thread_message_events(socketio)

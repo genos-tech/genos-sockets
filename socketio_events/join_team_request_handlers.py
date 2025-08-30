@@ -1,0 +1,55 @@
+import sys
+
+sys.path.append("..")
+
+from flask_socketio import emit
+from flask_socketio import join_room, send, emit
+from flask import request
+from pprint import pprint
+
+from utils.common import get_jst_now_without_millisec_str
+from utils.callback_ack import acknowledge
+from utils.custom_logger import CustomLogger
+from django_request_handlers.main_handler import methodType, http_request_with_token
+
+
+logger = CustomLogger.setup_logger()
+
+
+def register_join_team_request_events(socketio):
+    @socketio.on("join_team_request")
+    def handle_join_team_request(data):
+        logger.info("============== Got join team request ==============")
+        logger.debug("request.args:")
+        pprint(request.args)
+        logger.debug("data:")
+        pprint(data)
+
+        connected_user_id = request.args.get("userId")
+        connected_user_name = request.args.get("userName")
+
+        joining_team_id = data["joiningTeamId"]
+        joining_team_name = data["joiningTeamName"]
+
+        access_token = request.headers.get("Authorization")
+        if access_token == "":
+            error_msg = "Authorization token is missing or invalid"
+            emit("auth_error", {"message": error_msg})
+            logger.error(error_msg)
+        else:
+            response = http_request_with_token(
+                access_token=access_token,
+                method=methodType.POST,
+                url="inbox/joinTeamRequest/",
+                data={
+                    "team_id": joining_team_id,
+                    "sender_id": connected_user_id,
+                    "item_body": "{} wants to join `{}`. Waiting your approval...".format(
+                        connected_user_name, joining_team_name
+                    ),
+                    "item_type": 1,
+                },
+            )
+        # Send the request to the team owners in real-time
+
+        logger.info("=================================================")
