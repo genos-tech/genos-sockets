@@ -3,12 +3,10 @@ import sys
 sys.path.append("..")
 
 from flask_socketio import emit
-from flask_socketio import join_room, send, emit
+from flask_socketio import emit
 from flask import request
 from pprint import pprint
 
-from utils.common import get_jst_now_without_millisec_str
-from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
