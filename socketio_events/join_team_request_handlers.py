@@ -25,6 +25,7 @@ def register_join_team_request_events(socketio):
 
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
+        connected_user_email = request.args.get("userEmail")
 
         joining_team_id = data["joiningTeamId"]
         joining_team_name = data["joiningTeamName"]
@@ -35,16 +36,74 @@ def register_join_team_request_events(socketio):
             emit("auth_error", {"message": error_msg})
             logger.error(error_msg)
         else:
-            response = http_request_with_token(
+            item_body = [
+                {
+                    "type": "paragraph",
+                    "props": {
+                        "textColor": "default",
+                        "textAlignment": "left",
+                        "backgroundColor": "default",
+                    },
+                    "content": [
+                        {
+                            "type": "mention",
+                            "props": {
+                                "online": False,
+                                "teamId": joining_team_id,
+                                "userId": connected_user_id,
+                                "teamName": "Unknown",
+                                "userName": connected_user_name,
+                                "userEmail": connected_user_email,
+                                "customStatus": "Unknown",
+                                "avatarImgPath": [""],
+                            },
+                        },
+                        {"text": " wants to join ", "type": "text", "styles": {}},
+                        {
+                            "text": joining_team_name,
+                            "type": "text",
+                            "styles": {"code": True},
+                        },
+                        {
+                            "text": ".",
+                            "type": "text",
+                            "styles": {},
+                        },
+                    ],
+                    "children": [],
+                },
+                {
+                    "type": "paragraph",
+                    "props": {
+                        "textColor": "default",
+                        "textAlignment": "left",
+                        "backgroundColor": "default",
+                    },
+                    "content": [
+                        {"text": "Waiting for your approval...", "type": "text", "styles": {}},
+                    ],
+                    "children": [],
+                },
+                {
+                    "type": "paragraph",
+                    "props": {
+                        "textColor": "default",
+                        "textAlignment": "left",
+                        "backgroundColor": "default",
+                    },
+                    "content": [],
+                    "children": [],
+                },
+            ]
+
+            http_request_with_token(
                 access_token=access_token,
                 method=methodType.POST,
                 url="inbox/joinTeamRequest/",
                 data={
                     "team_id": joining_team_id,
                     "sender_id": connected_user_id,
-                    "item_body": "{} wants to join `{}`. Waiting your approval...".format(
-                        connected_user_name, joining_team_name
-                    ),
+                    "item_body": item_body,
                     "item_type": 1,
                 },
             )
