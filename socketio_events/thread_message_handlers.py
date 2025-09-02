@@ -157,7 +157,7 @@ def register_thread_message_events(socketio):
                         url="gm/threadMessage/",
                         queries={
                             "user_id": connected_user_id,
-                            "dm_id": dest_cg_id,
+                            "gm_id": dest_cg_id,
                             "thread_id": thread_id,
                             "message_id": 1,
                         },
@@ -170,7 +170,6 @@ def register_thread_message_events(socketio):
                         queries={
                             "user_id": connected_user_id,
                             "project_id": dest_cg_id,
-                            "dm_id": dest_cg_id,
                             "thread_id": thread_id,
                             "message_id": 1,
                         },
@@ -234,6 +233,7 @@ def register_thread_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": dest_cg_id,
                                 "is_thread_binary": 1,
+                                "thread_id": thread_id,
                                 "message_id": message_id,
                             },
                         )
@@ -268,6 +268,7 @@ def register_thread_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": dest_cg_id,
                                 "is_thread_binary": 1,
+                                "thread_id": thread_id,
                                 "message_id": message_id,
                             },
                         )
@@ -307,6 +308,7 @@ def register_thread_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": dest_cg_id,
                                 "is_thread_binary": 1,
+                                "thread_id": thread_id,
                                 "message_id": message_id,
                             },
                         )
@@ -341,6 +343,7 @@ def register_thread_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": dest_cg_id,
                                 "is_thread_binary": 1,
+                                "thread_id": thread_id,
                                 "message_id": message_id,
                             },
                         )
@@ -384,6 +387,7 @@ def register_thread_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": dest_cg_id,
                                 "is_thread_binary": 1,
+                                "thread_id": thread_id,
                                 "message_id": message_id,
                             },
                         )
@@ -418,6 +422,7 @@ def register_thread_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": dest_cg_id,
                                 "is_thread_binary": 1,
+                                "thread_id": thread_id,
                                 "message_id": message_id,
                             },
                         )
@@ -472,6 +477,7 @@ def register_thread_message_events(socketio):
                 else:
                     ACTIVITY_TYPE = 1
                 IS_THREAD = 1
+                _task_id = int(task_id) if task_id else -1
                 activity = {
                     "wsType": "activity",
                     "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
@@ -489,9 +495,17 @@ def register_thread_message_events(socketio):
                     "isThread": IS_THREAD == 1,
                     "threadId": int(thread_id),
                     "messageId": int(message_id),
-                    "messageUniqueKey": f"{dest_cg_id}-{thread_id}",
-                    "threadMessageUniqueKey": f"{dest_cg_id}-{thread_id}-{message_id}",
-                    "taskId": int(task_id) if task_id else None,
+                    "messageUniqueKey": (
+                        f"{dest_cg_id}-{thread_id}"
+                        if chat_type != 3
+                        else f"{dest_cg_id}-{_task_id}"
+                    ),
+                    "threadMessageUniqueKey": (
+                        f"{dest_cg_id}-{thread_id}-{message_id}"
+                        if chat_type != 3
+                        else f"{dest_cg_id}-{_task_id}-{message_id}"
+                    ),
+                    "taskId": _task_id,
                     "project": {
                         "projectId": int(dest_cg_id),
                         "projectName": dest_cg_name,
