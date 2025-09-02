@@ -128,6 +128,7 @@ def register_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": chat_id,
                                 "is_thread_binary": 0,
+                                "thread_id": -1,
                                 "message_id": message_id,
                             },
                         )
@@ -162,6 +163,7 @@ def register_message_events(socketio):
                                     "chat_type": chat_type,
                                     "chat_id": chat_id,
                                     "is_thread_binary": 0,
+                                    "thread_id": -1,
                                     "message_id": message_id,
                                 },
                             )
@@ -202,6 +204,7 @@ def register_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": chat_id,
                                 "is_thread_binary": 0,
+                                "thread_id": -1,
                                 "message_id": message_id,
                             },
                         )
@@ -236,6 +239,7 @@ def register_message_events(socketio):
                                     "chat_type": chat_type,
                                     "chat_id": chat_id,
                                     "is_thread_binary": 0,
+                                    "thread_id": -1,
                                     "message_id": message_id,
                                 },
                             )
@@ -284,6 +288,7 @@ def register_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": chat_id,
                                 "is_thread_binary": 0,
+                                "thread_id": -1,
                                 "message_id": message_id,
                             },
                         )
@@ -318,6 +323,7 @@ def register_message_events(socketio):
                                     "chat_type": chat_type,
                                     "chat_id": chat_id,
                                     "is_thread_binary": 0,
+                                    "thread_id": -1,
                                     "message_id": message_id,
                                 },
                             )
@@ -372,6 +378,11 @@ def register_message_events(socketio):
                 # So, only send an activity for mentioning.
                 ACTIVITY_TYPE = 3
                 IS_THREAD = 0
+                if chat_type == 3:
+                    message_unique_key = f"{chat_id}-{int(task_id) if task_id else -1}"
+                else:
+                    message_unique_key = f"{chat_id}-{message_id}"
+
                 activity = {
                     "wsType": "activity",
                     "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
@@ -389,7 +400,7 @@ def register_message_events(socketio):
                     "isThread": IS_THREAD == 1,
                     "threadId": -1,
                     "messageId": int(message_id),
-                    "messageUniqueKey": f"{chat_id}-{message_id}",
+                    "messageUniqueKey": message_unique_key,
                     "threadMessageUniqueKey": "",
                     "taskId": int(task_id) if task_id else None,
                     "firstLineContent": content_text,

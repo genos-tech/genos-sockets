@@ -3,7 +3,7 @@ import sys
 sys.path.append("..")
 
 from flask_socketio import send
-from flask import  request
+from flask import request
 from pprint import pprint
 
 from utils.common import get_utc_now_millisec_str, generate_first_line
@@ -18,53 +18,56 @@ logger = CustomLogger.setup_logger()
 def register_message_reaction_events(socketio):
     @socketio.on("message_reaction")
     def handle_reaction(data):
-        logger.info("================ Receive Task Comment ================")
+        logger.info("================ Receive Message Reaction ================")
         logger.debug("request.args:")
         pprint(request.args)
         logger.debug("data:")
         pprint(data)
-        
+
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
-        
+
         method_type = data["method_type"]
         current_emojis = list(data["current_emojis"])
         is_reaction_deleted = False
 
         if method_type == methodType.POST.value:
             response = http_request_with_token(
-                access_token=access_token, 
-                method=methodType.POST, 
-                url="chat/reaction/", 
+                access_token=access_token,
+                method=methodType.POST,
+                url="chat/reaction/",
                 data={
-                "team_id": data["team_id"],
-                "sender_id": connected_user_id,
-                "chat_type": data["chat_type"],
-                "chat_id": data["chat_id"],
-                "message_id": data["message_id"],
-                "is_thread_binary": data["is_thread_binary"],
-                "reaction_emoji": data["reaction_emoji"],
-            })
-        
-        elif method_type == methodType.DELETE.value:
-            is_reaction_deleted  = True
-            response = http_request_with_token(
-                access_token=access_token, 
-                method=methodType.DELETE, 
-                url="chat/reaction/", 
-                queries={
-                "team_id": data["team_id"],
-                "sender_id": connected_user_id,
-                "chat_type": data["chat_type"],
-                "chat_id": data["chat_id"],
-                "thread_id": data["thread_id"],
-                "message_id": data["message_id"],
-                "is_thread_binary": data["is_thread_binary"],
-                "reaction_emoji": data["reaction_emoji"]
-            })
+                    "team_id": data["team_id"],
+                    "sender_id": connected_user_id,
+                    "chat_type": data["chat_type"],
+                    "chat_id": data["chat_id"],
+                    "thread_id": data["thread_id"],
+                    "message_id": data["message_id"],
+                    "is_thread_binary": data["is_thread_binary"],
+                    "reaction_emoji": data["reaction_emoji"],
+                },
+            )
 
-        updated_message={}
+        elif method_type == methodType.DELETE.value:
+            is_reaction_deleted = True
+            response = http_request_with_token(
+                access_token=access_token,
+                method=methodType.DELETE,
+                url="chat/reaction/",
+                queries={
+                    "team_id": data["team_id"],
+                    "sender_id": connected_user_id,
+                    "chat_type": data["chat_type"],
+                    "chat_id": data["chat_id"],
+                    "thread_id": data["thread_id"],
+                    "message_id": data["message_id"],
+                    "is_thread_binary": data["is_thread_binary"],
+                    "reaction_emoji": data["reaction_emoji"],
+                },
+            )
+
+        updated_message = {}
         if int(data["is_thread_binary"]) == 0:
             if int(data["chat_type"]) == 1:
                 updated_message = http_request_with_token(
@@ -74,7 +77,7 @@ def register_message_reaction_events(socketio):
                     queries={
                         "user_id": connected_user_id,
                         "dm_id": data["chat_id"],
-                        "message_id": data["message_id"]
+                        "message_id": data["message_id"],
                     },
                 )
             elif int(data["chat_type"]) == 2:
@@ -85,7 +88,7 @@ def register_message_reaction_events(socketio):
                     queries={
                         "user_id": connected_user_id,
                         "gm_id": data["chat_id"],
-                        "message_id": data["message_id"]
+                        "message_id": data["message_id"],
                     },
                 )
             elif int(data["chat_type"]) in [3, 4]:
@@ -96,10 +99,10 @@ def register_message_reaction_events(socketio):
                     queries={
                         "user_id": connected_user_id,
                         "project_id": data["chat_id"],
-                        "message_id": data["message_id"]
+                        "message_id": data["message_id"],
                     },
                 )
-            
+
             updated_message["isThread"] = False
         else:
             if int(data["chat_type"]) == 1:
@@ -111,7 +114,7 @@ def register_message_reaction_events(socketio):
                         "user_id": connected_user_id,
                         "dm_id": data["chat_id"],
                         "thread_id": data["thread_id"],
-                        "message_id": data["message_id"]
+                        "message_id": data["message_id"],
                     },
                 )
             elif int(data["chat_type"]) == 2:
@@ -123,7 +126,7 @@ def register_message_reaction_events(socketio):
                         "user_id": connected_user_id,
                         "gm_id": data["chat_id"],
                         "thread_id": data["thread_id"],
-                        "message_id": data["message_id"]
+                        "message_id": data["message_id"],
                     },
                 )
             elif int(data["chat_type"]) in [3, 4]:
@@ -135,13 +138,13 @@ def register_message_reaction_events(socketio):
                         "user_id": connected_user_id,
                         "project_id": data["chat_id"],
                         "thread_id": data["thread_id"],
-                        "message_id": data["message_id"]
+                        "message_id": data["message_id"],
                     },
                 )
-                
+
             updated_message["isThread"] = True
-            
-        if  int(data["chat_type"]) == 1:
+
+        if int(data["chat_type"]) == 1:
             dm_partner_user = http_request_with_token(
                 access_token=access_token,
                 method=methodType.GET,
@@ -150,16 +153,19 @@ def register_message_reaction_events(socketio):
             )
         else:
             dm_partner_user = None
-            
-        if int(data["chat_type"]) in [3, 4]:
-            sender = http_request_with_token(
-                access_token=access_token,
-                method=methodType.GET,
-                url="team/getTeamMemberInfo/",
-                queries={"team_id": data["team_id"], "user_id": connected_user_id},
-            )
-        else:
-            sender = updated_message["sender"]
+
+        # Maybe no need this!!!!
+        # if int(data["chat_type"]) in [3, 4]:
+        #     sender = http_request_with_token(
+        #         access_token=access_token,
+        #         method=methodType.GET,
+        #         url="team/getTeamMemberInfo/",
+        #         queries={"team_id": data["team_id"], "user_id": connected_user_id},
+        #     )
+        # else:
+        #     sender = updated_message["sender"]
+
+        sender = updated_message["sender"]
 
         updated_message["wsType"] = "chat"
         updated_message["isReactionUpdated"] = True
@@ -168,21 +174,40 @@ def register_message_reaction_events(socketio):
         updated_message["dmPartnerUser"] = dm_partner_user
         updated_message["sender"] = sender
         updated_message["isEdited"] = True
-        
+
         if is_reaction_deleted == False:
             ACTIVITY_TYPE = 2
             tsNow = get_utc_now_millisec_str()
             is_thread = int(data["is_thread_binary"])
-            current_emojis.append({
-                        "id": int(response["reaction_id"]),
-                        "emoji": data["reaction_emoji"],
-                        "sender": {
-                            "userName": connected_user_name,
-                            "userId": connected_user_id,
-                            "avatarImgPath": "",
-                        },
-                        "tsSent": tsNow,
-                    })
+            current_emojis.append(
+                {
+                    "id": int(response["reaction_id"]),
+                    "emoji": data["reaction_emoji"],
+                    "sender": {
+                        "userName": connected_user_name,
+                        "userId": connected_user_id,
+                        "avatarImgPath": "",
+                    },
+                    "tsSent": tsNow,
+                }
+            )
+
+            if int(data["chat_type"]) == 3:
+                message_unique_key = f"{data["chat_id"]}-{updated_message.get("taskId", -1)}"
+                if is_thread == 1:
+                    thread_message_unique_key = f"{data["chat_id"]}-{updated_message.get("taskId", -1)}-{data["message_id"]}"
+                else:
+                    thread_message_unique_key = ""
+            else:
+                if is_thread == 1:
+                    message_unique_key = f"{data["chat_id"]}-{data["thread_id"]}"
+                    thread_message_unique_key = (
+                        f"{data["chat_id"]}-{data["thread_id"]}-{data["message_id"]}"
+                    )
+                else:
+                    message_unique_key = f"{data["chat_id"]}-{data["message_id"]}"
+                    thread_message_unique_key = ""
+
             activity = {
                 "wsType": "activity",
                 "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
@@ -200,14 +225,18 @@ def register_message_reaction_events(socketio):
                 "isThread": is_thread == 1,
                 "threadId": data["thread_id"] if is_thread == 1 else -1,
                 "messageId": int(data["message_id"]),
-                "messageUniqueKey": f"{data["chat_id"]}-{data["message_id"]}",
-                "threadMessageUniqueKey": "",
-                "taskId": None,
+                "messageUniqueKey": message_unique_key,
+                "threadMessageUniqueKey": thread_message_unique_key,
+                "taskId": updated_message.get("taskId", -1),
                 "firstLineContent": generate_first_line(data["message_body"][0]),
-                "latestReaction": {"emoji": data["reaction_emoji"], "senderName": connected_user_name, "tsSent": tsNow},
+                "latestReaction": {
+                    "emoji": data["reaction_emoji"],
+                    "senderName": connected_user_name,
+                    "tsSent": tsNow,
+                },
                 "sender": {"userName": "", "userId": "", "avatarImgPath": ""},
                 "reactions": {"myReactions": current_emojis, "allReactions": current_emojis},
-                "tsSent": tsNow
+                "tsSent": tsNow,
             }
 
         send_to = None
@@ -225,7 +254,7 @@ def register_message_reaction_events(socketio):
             logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
             send(updated_message, to=send_to, callback=acknowledge)
             pprint(updated_message)
-            
+
             if is_reaction_deleted == False:
                 send(activity, to=send_to, callback=acknowledge)
                 pprint(activity)

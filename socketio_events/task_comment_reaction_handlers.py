@@ -18,7 +18,7 @@ logger = CustomLogger.setup_logger()
 def register_task_comment_reaction_events(socketio):
     @socketio.on("task_comment_reaction")
     def handle_reaction(data):
-        logger.info("================ Receive Task Comment ================")
+        logger.info("================ Receive Task Comment Reaction ================")
         logger.debug("request.args:")
         pprint(request.args)
         logger.debug("data:")
