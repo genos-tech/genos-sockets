@@ -31,6 +31,7 @@ def register_message_reaction_events(socketio):
         method_type = data["method_type"]
         current_emojis = list(data["current_emojis"])
         is_reaction_deleted = False
+        send_activity = data.get("send_activity", True)
 
         if method_type == methodType.POST.value:
             response = http_request_with_token(
@@ -255,7 +256,7 @@ def register_message_reaction_events(socketio):
             send(updated_message, to=send_to, callback=acknowledge)
             pprint(updated_message)
 
-            if is_reaction_deleted == False:
+            if is_reaction_deleted == False and send_activity == True:
                 send(activity, to=send_to, callback=acknowledge)
                 pprint(activity)
         else:
