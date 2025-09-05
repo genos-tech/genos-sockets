@@ -6,6 +6,7 @@ from flask_jwt_extended import JWTManager
 from config.config import Config
 from utils.custom_logger import CustomLogger
 from socketio_events.connect_handlers import register_connect_events
+from socketio_events.heartbeat_handlers import register_heartbeat_events
 from socketio_events.disconnect_handlers import register_disconnect_events
 from socketio_events.join_handlers import register_join_events
 from socketio_events.join_team_request_handlers import register_join_team_request_events
@@ -45,6 +46,7 @@ register_task_comment_events(socketio)
 register_thread_message_events(socketio)
 register_message_reaction_events(socketio)
 register_task_comment_reaction_events(socketio)
+register_heartbeat_events(socketio)
 
 if __name__ == "__main__":
     socketio.run(app, debug=True, port=8889, host="0.0.0.0")

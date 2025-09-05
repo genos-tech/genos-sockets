@@ -3,7 +3,6 @@ import sys
 sys.path.append("..")
 
 from flask_socketio import emit
-from flask_socketio import emit
 from flask import request
 from pprint import pprint
 
@@ -49,14 +48,13 @@ def register_join_project_request_events(socketio):
                         {
                             "type": "mention",
                             "props": {
-                                "online": False,
                                 "teamId": joining_team_id,
                                 "userId": connected_user_id,
                                 "teamName": "Unknown",
                                 "userName": connected_user_name,
                                 "userEmail": connected_user_email,
                                 "customStatus": "Unknown",
-                                "avatarImgPath": [""],
+                                "avatarImgPath": "",
                             },
                         },
                         {"text": " wants to join ", "type": "text", "styles": {}},
