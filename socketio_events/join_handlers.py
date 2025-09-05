@@ -2,7 +2,6 @@ import sys
 
 sys.path.append("..")
 
-from flask_socketio import emit
 from flask_socketio import join_room, send, emit
 from flask import request
 from pprint import pprint

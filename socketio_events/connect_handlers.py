@@ -3,7 +3,6 @@ import sys
 sys.path.append("..")
 
 import traceback
-from flask_socketio import emit
 from flask_socketio import join_room, emit
 from flask import request
 
@@ -36,6 +35,9 @@ def register_connect_events(socketio):
             )
         else:
             try:
+                # Join team room. This will be used for team-wise realtime sync
+                join_room(team_id)
+
                 # Extract all DM ids that the connected user joins
                 response = http_request_with_token(
                     access_token=access_token,
