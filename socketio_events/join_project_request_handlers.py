@@ -57,6 +57,7 @@ def register_join_project_request_events(socketio):
                                 "avatarImgPath": "",
                                 "tsLastSeen": "",
                                 "tsJoined": "",
+                                "customStatus": "",
                             },
                         },
                         {"text": " wants to join ", "type": "text", "styles": {}},

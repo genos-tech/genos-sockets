@@ -410,6 +410,7 @@ def register_message_events(socketio):
                         "avatarImgPath": "",
                         "tsLastSeen": "",
                         "tsJoined": "",
+                        "customStatus": "",
                     },
                     "reactions": {"myReactions": [], "allReactions": []},
                     "tsSent": ts_created,

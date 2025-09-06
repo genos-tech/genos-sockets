@@ -137,6 +137,7 @@ def register_task_comment_events(socketio):
                 "avatarImgPath": "",
                 "tsLastSeen": "",
                 "tsJoined": "",
+                "customStatus": "",
             },
             "isThread": IS_THREAD == 1,
             "threadId": -1,

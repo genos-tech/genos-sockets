@@ -190,6 +190,7 @@ def register_message_reaction_events(socketio):
                         "avatarImgPath": "",
                         "tsLastSeen": "",
                         "tsJoined": "",
+                        "customStatus": "",
                     },
                     "tsSent": tsNow,
                 }
@@ -243,6 +244,7 @@ def register_message_reaction_events(socketio):
                     "avatarImgPath": "",
                     "tsLastSeen": "",
                     "tsJoined": "",
+                    "customStatus": "",
                 },
                 "reactions": {"myReactions": current_emojis, "allReactions": current_emojis},
                 "tsSent": tsNow,
