@@ -404,7 +404,13 @@ def register_message_events(socketio):
                     "taskId": int(task_id) if task_id else None,
                     "firstLineContent": content_text,
                     "latestReaction": {"emoji": "", "senderName": "", "tsSent": ""},
-                    "sender": {"userName": "", "userId": "", "avatarImgPath": ""},
+                    "sender": {
+                        "userName": "",
+                        "userId": "",
+                        "avatarImgPath": "",
+                        "tsLastSeen": "",
+                        "tsJoined": "",
+                    },
                     "reactions": {"myReactions": [], "allReactions": []},
                     "tsSent": ts_created,
                 }

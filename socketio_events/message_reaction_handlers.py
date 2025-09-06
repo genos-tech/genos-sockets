@@ -188,6 +188,8 @@ def register_message_reaction_events(socketio):
                         "userName": connected_user_name,
                         "userId": connected_user_id,
                         "avatarImgPath": "",
+                        "tsLastSeen": "",
+                        "tsJoined": "",
                     },
                     "tsSent": tsNow,
                 }
@@ -235,7 +237,13 @@ def register_message_reaction_events(socketio):
                     "senderName": connected_user_name,
                     "tsSent": tsNow,
                 },
-                "sender": {"userName": "", "userId": "", "avatarImgPath": ""},
+                "sender": {
+                    "userName": "",
+                    "userId": "",
+                    "avatarImgPath": "",
+                    "tsLastSeen": "",
+                    "tsJoined": "",
+                },
                 "reactions": {"myReactions": current_emojis, "allReactions": current_emojis},
                 "tsSent": tsNow,
             }
