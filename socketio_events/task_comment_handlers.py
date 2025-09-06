@@ -3,7 +3,7 @@ import sys
 sys.path.append("..")
 
 from flask_socketio import send
-from flask import  request
+from flask import request
 from pprint import pprint
 
 from utils.common import generate_first_line
@@ -24,12 +24,12 @@ def register_task_comment_events(socketio):
         pprint(request.args)
         logger.debug("data:")
         pprint(data)
-        
+
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
-        
+
         method_type = data["method_type"]
         task_id = -1
         project_name = data["project_name"]
@@ -37,17 +37,18 @@ def register_task_comment_events(socketio):
 
         if method_type == methodType.POST.value:
             # Insert a task comment
-            task_id  = data["task_id"]
+            task_id = data["task_id"]
             response = http_request_with_token(
-                access_token=access_token, 
-                method=methodType.POST, 
-                url="task/comment/", 
+                access_token=access_token,
+                method=methodType.POST,
+                url="task/comment/",
                 data={
                     "task_id": task_id,
                     "sender_id": connected_user_id,
-                    "comment_body": data["comment_body"]
-            })
-            
+                    "comment_body": data["comment_body"],
+                },
+            )
+
             mentioned_user_ids = new_task_comment_mentions(
                 access_token=access_token,
                 comment_body=data["comment_body"],
@@ -72,20 +73,21 @@ def register_task_comment_events(socketio):
                 "senderId": response["sender"],
                 "isEdited": False,
             }
-        
+
         elif method_type == methodType.PUT.value:
             # Insert a task comment
-            task_id  = data["task_id"]
+            task_id = data["task_id"]
             response = http_request_with_token(
-                access_token=access_token, 
-                method=methodType.PUT, 
-                url="task/comment/", 
+                access_token=access_token,
+                method=methodType.PUT,
+                url="task/comment/",
                 data={
                     "task_id": task_id,
                     "comment_id": data["comment_id"],
-                    "comment_body": data["comment_body"]
-            })
-            
+                    "comment_body": data["comment_body"],
+                },
+            )
+
             deleted_user_ids, newly_added_user_ids = update_task_comment_mentions(
                 access_token=access_token,
                 comment_body=data["comment_body"],
@@ -109,13 +111,13 @@ def register_task_comment_events(socketio):
                 "senderId": response["sender"],
                 "isEdited": True,
             }
-            
+
         if is_me_mentioned:
             ACTIVITY_TYPE = 3
         else:
             ACTIVITY_TYPE = 1
         IS_THREAD = 0
-        CHAT_TYPE =  4
+        CHAT_TYPE = 4
         activity = {
             "wsType": "activity",
             "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
@@ -129,7 +131,14 @@ def register_task_comment_events(socketio):
             "chatType": CHAT_TYPE,
             "chatId": int(data["project_id"]),
             "chatName": project_name,
-            "dmPartnerUser": {"userName": "", "userId": "", "avatarImgPath": ""},
+            "dmPartnerUser": {
+                "userName": "",
+                "userId": "",
+                "avatarImgPath": "",
+                "tsLastSeen": "",
+                "tsJoined": "",
+                "customStatus": "",
+            },
             "isThread": IS_THREAD == 1,
             "threadId": -1,
             "messageId": int(response["comment_id"]),
@@ -144,7 +153,11 @@ def register_task_comment_events(socketio):
             },
             "firstLineContent": generate_first_line(data["comment_body"][0]),
             "latestReaction": {"emoji": "", "senderName": "", "tsSent": ""},
-            "sender": {"userName": connected_user_name, "userId": connected_user_id, "avatarImgPath": ""},
+            "sender": {
+                "userName": connected_user_name,
+                "userId": connected_user_id,
+                "avatarImgPath": "",
+            },
             "reactions": {"myReactions": [], "allReactions": []},
             "tsSent": response["ts_sent_at"],
         }
