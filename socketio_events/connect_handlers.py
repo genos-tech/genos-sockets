@@ -35,6 +35,9 @@ def register_connect_events(socketio):
             )
         else:
             try:
+                # Join personal connection
+                join_room(connected_user_id)
+
                 # Join team room. This will be used for team-wise realtime sync
                 join_room(team_id)
 

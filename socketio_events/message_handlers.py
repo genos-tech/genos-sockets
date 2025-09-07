@@ -79,14 +79,17 @@ def register_message_events(socketio):
                         },
                     )
 
-                    if response.get("dm_exists", None) == None:
+                    dm_exists = response.get("dm_exists", None)
+                    dm_id = response.get("dm_id", None)
+
+                    if dm_exists == None:
                         emit(
                             "param_error",
                             {"message": "Can't find dm_exists from the response body."},
                         )
                         logger.error(response)
                         dest_cg_id = None
-                    else:
+                    elif bool(dm_exists) == False:
                         # Create a new DM
                         response = http_request_with_token(
                             access_token=access_token,
@@ -99,6 +102,8 @@ def register_message_events(socketio):
                             },
                         )
                         dest_cg_id = int(response["dm_id"])
+                    else:
+                        dest_cg_id = int(dm_id)
 
                 if dest_cg_id:
                     if method_type == methodType.POST.value:
