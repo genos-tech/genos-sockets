@@ -49,7 +49,7 @@ def register_thread_message_events(socketio):
         dest_cg_id = int(data["destCGId"])
         task_id = data["taskId"]
         system_user_id = data["systemUserId"]
-        send_activity = data.get("send_activity", True)
+        send_activity = data.get("sendActivity", True)
 
         message_id_for_put_method = data["messageIdForPut"]
 
