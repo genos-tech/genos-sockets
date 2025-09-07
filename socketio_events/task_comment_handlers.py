@@ -120,11 +120,10 @@ def register_task_comment_events(socketio):
         CHAT_TYPE = 4
         activity = {
             "wsType": "activity",
-            "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
+            "activityId": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
                 activity_type=ACTIVITY_TYPE,
                 chat_type=CHAT_TYPE,
                 chat_id=data["project_id"],
-                is_thread=IS_THREAD,
                 message_id=response["comment_id"],
             ),
             "activityType": ACTIVITY_TYPE,

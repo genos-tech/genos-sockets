@@ -155,17 +155,6 @@ def register_message_reaction_events(socketio):
         else:
             dm_partner_user = None
 
-        # Maybe no need this!!!!
-        # if int(data["chat_type"]) in [3, 4]:
-        #     sender = http_request_with_token(
-        #         access_token=access_token,
-        #         method=methodType.GET,
-        #         url="team/getTeamMemberInfo/",
-        #         queries={"team_id": data["team_id"], "user_id": connected_user_id},
-        #     )
-        # else:
-        #     sender = updated_message["sender"]
-
         sender = updated_message["sender"]
 
         updated_message["wsType"] = "chat"
@@ -196,6 +185,8 @@ def register_message_reaction_events(socketio):
                 }
             )
 
+            thread_id = data["thread_id"] if is_thread == 1 else -1
+
             if int(data["chat_type"]) == 3:
                 message_unique_key = f"{data["chat_id"]}-{updated_message.get("taskId", -1)}"
                 if is_thread == 1:
@@ -204,30 +195,42 @@ def register_message_reaction_events(socketio):
                     thread_message_unique_key = ""
             else:
                 if is_thread == 1:
-                    message_unique_key = f"{data["chat_id"]}-{data["thread_id"]}"
+                    message_unique_key = f"{data["chat_id"]}-{thread_id}"
                     thread_message_unique_key = (
-                        f"{data["chat_id"]}-{data["thread_id"]}-{data["message_id"]}"
+                        f"{data["chat_id"]}-{thread_id}-{data["message_id"]}"
                     )
                 else:
                     message_unique_key = f"{data["chat_id"]}-{data["message_id"]}"
                     thread_message_unique_key = ""
 
-            activity = {
-                "wsType": "activity",
-                "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
+            if is_thread == 1:
+                activity_id = (
+                    "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
+                        activity_type=ACTIVITY_TYPE,
+                        chat_type=data["chat_type"],
+                        chat_id=data["chat_id"],
+                        thread_id=thread_id,
+                        message_id=data["message_id"],
+                    )
+                )
+            else:
+                activity_id = "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
                     activity_type=ACTIVITY_TYPE,
                     chat_type=data["chat_type"],
                     chat_id=data["chat_id"],
-                    is_thread=is_thread,
                     message_id=data["message_id"],
-                ),
+                )
+
+            activity = {
+                "wsType": "activity",
+                "activityId": activity_id,
                 "activityType": ACTIVITY_TYPE,
                 "chatType": data["chat_type"],
                 "chatId": int(data["chat_id"]),
                 "chatName": data["chat_name"],
                 "dmPartnerUser": dm_partner_user,
                 "isThread": is_thread == 1,
-                "threadId": data["thread_id"] if is_thread == 1 else -1,
+                "threadId": thread_id,
                 "messageId": int(data["message_id"]),
                 "messageUniqueKey": message_unique_key,
                 "threadMessageUniqueKey": thread_message_unique_key,

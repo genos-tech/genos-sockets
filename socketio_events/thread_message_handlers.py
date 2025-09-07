@@ -91,6 +91,8 @@ def register_thread_message_events(socketio):
             ts_created = get_jst_now_millisec_str()
             ts_updated = get_jst_now_millisec_str()
 
+            mentioned_user_ids = []
+
             if is_init:
                 ts_created = root_message_ts_sent
                 sender_user_id = root_message_sender_id
@@ -137,67 +139,8 @@ def register_thread_message_events(socketio):
             else:
                 chat_group_name = dest_cg_name
 
-            if do_nothing:
-                if chat_type == 1:
-                    content = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.GET,
-                        url="dm/threadMessage/",
-                        queries={
-                            "user_id": connected_user_id,
-                            "dm_id": dest_cg_id,
-                            "thread_id": thread_id,
-                            "message_id": 1,
-                        },
-                    )
-                elif chat_type == 2:
-                    content = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.GET,
-                        url="gm/threadMessage/",
-                        queries={
-                            "user_id": connected_user_id,
-                            "gm_id": dest_cg_id,
-                            "thread_id": thread_id,
-                            "message_id": 1,
-                        },
-                    )
-                elif chat_type in [3, 4]:
-                    content = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.GET,
-                        url="pm/threadMessage/",
-                        queries={
-                            "user_id": connected_user_id,
-                            "project_id": dest_cg_id,
-                            "thread_id": thread_id,
-                            "message_id": 1,
-                        },
-                    )
+            if not do_nothing:
 
-                content["isThread"] = True
-
-                if chat_type == 1:
-                    dm_partner_user = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.GET,
-                        url="team/getTeamMemberInfo/",
-                        queries={
-                            "team_id": team_id,
-                            "user_id": dm_partner_user_id,
-                        },
-                    )
-                else:
-                    dm_partner_user = None
-
-                content["wsType"] = "chat"
-                content["isReactionUpdated"] = False
-                content["chatType"] = chat_type
-                content["chatName"] = chat_group_name
-                content["dmPartnerUser"] = dm_partner_user
-
-            else:
-                is_me_mentioned = False
                 if chat_type == 1:
                     if method_type == methodType.POST.value:
                         # insert a dm thread message
@@ -237,7 +180,6 @@ def register_thread_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-                        is_me_mentioned = sender_user_id in mentioned_user_ids
 
                     elif method_type == methodType.PUT.value:
                         # update a dm thread message
@@ -260,7 +202,7 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                        deleted_user_ids, newly_added_user_ids = update_mentions(
+                        deleted_user_ids, mentioned_user_ids = update_mentions(
                             access_token=access_token,
                             message_body=thread_message_body,
                             queries={
@@ -272,7 +214,6 @@ def register_thread_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-                        is_me_mentioned = sender_user_id in newly_added_user_ids
 
                 elif chat_type == 2:
                     if method_type == methodType.POST.value:
@@ -312,7 +253,6 @@ def register_thread_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-                        is_me_mentioned = sender_user_id in mentioned_user_ids
 
                     elif method_type == methodType.PUT.value:
                         # update a gm thread message
@@ -335,7 +275,7 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                        deleted_user_ids, newly_added_user_ids = update_mentions(
+                        deleted_user_ids, mentioned_user_ids = update_mentions(
                             access_token=access_token,
                             message_body=thread_message_body,
                             queries={
@@ -347,7 +287,6 @@ def register_thread_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-                        is_me_mentioned = sender_user_id in newly_added_user_ids
 
                 elif chat_type in [3, 4]:
                     if system_user_id:
@@ -391,7 +330,6 @@ def register_thread_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-                        is_me_mentioned = sender_user_id in mentioned_user_ids
 
                     elif method_type == methodType.PUT.value:
                         # update a pm thread message
@@ -414,7 +352,7 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                        deleted_user_ids, newly_added_user_ids = update_mentions(
+                        deleted_user_ids, mentioned_user_ids = update_mentions(
                             access_token=access_token,
                             message_body=thread_message_body,
                             queries={
@@ -426,7 +364,6 @@ def register_thread_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-                        is_me_mentioned = sender_user_id in newly_added_user_ids
 
                 if message_id not in [None, -1]:
                     content_text = generate_first_line(thread_message_body[0])
@@ -472,19 +409,17 @@ def register_thread_message_events(socketio):
                 else:
                     content = {"chatId": None}
 
-                if is_me_mentioned:
-                    ACTIVITY_TYPE = 3
-                else:
-                    ACTIVITY_TYPE = 1
-                IS_THREAD = 1
+                # Set to '1', but if the message includes mentions, the activityId and activityType
+                # will be updated in the react/frontend side by using mentionedUserIds.
+                ACTIVITY_TYPE = 1
                 _task_id = int(task_id) if task_id else -1
                 activity = {
                     "wsType": "activity",
-                    "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
+                    "activityId": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
                         activity_type=ACTIVITY_TYPE,
                         chat_type=chat_type,
                         chat_id=dest_cg_id,
-                        is_thread=IS_THREAD,
+                        thread_id=thread_id,
                         message_id=message_id,
                     ),
                     "activityType": ACTIVITY_TYPE,
@@ -492,7 +427,7 @@ def register_thread_message_events(socketio):
                     "chatId": int(dest_cg_id),
                     "chatName": dest_cg_name,
                     "dmPartnerUser": receiver,
-                    "isThread": IS_THREAD == 1,
+                    "isThread": True,
                     "threadId": int(thread_id),
                     "messageId": int(message_id),
                     "messageUniqueKey": (
@@ -517,29 +452,30 @@ def register_thread_message_events(socketio):
                     "sender": sender,
                     "reactions": {"myReactions": [], "allReactions": []},
                     "tsSent": ts_created,
+                    "mentionedUserIds": mentioned_user_ids,
                 }
 
-            send_to = None
-            match chat_type:
-                case 1:
-                    send_to = f"dm-{dest_cg_id}"
-                case 2:
-                    send_to = f"gm-{dest_cg_id}"
-                case 3:
-                    send_to = f"prj-{dest_cg_id}"
-                case 4:
-                    send_to = f"prj-{dest_cg_id}"
+                send_to = None
+                match chat_type:
+                    case 1:
+                        send_to = f"dm-{dest_cg_id}"
+                    case 2:
+                        send_to = f"gm-{dest_cg_id}"
+                    case 3:
+                        send_to = f"prj-{dest_cg_id}"
+                    case 4:
+                        send_to = f"prj-{dest_cg_id}"
 
-            if send_to:
-                logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
-                send(content, to=send_to, callback=acknowledge)
-                pprint(content)
-                if send_activity == True and activity:
-                    send(activity, to=send_to, callback=acknowledge)
-                    pprint(activity)
-            else:
-                logger.info(
-                    f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
-                )
+                if send_to:
+                    logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
+                    send(content, to=send_to, callback=acknowledge)
+                    pprint(content)
+                    if send_activity == True and activity:
+                        send(activity, to=send_to, callback=acknowledge)
+                        pprint(activity)
+                else:
+                    logger.info(
+                        f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
+                    )
 
         logger.info("=================================================")

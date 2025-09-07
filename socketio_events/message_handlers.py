@@ -62,7 +62,8 @@ def register_message_events(socketio):
             ts_created = get_jst_now_millisec_str()
             ts_updated = get_jst_now_millisec_str()
             message_id = None
-            is_me_mentioned = False
+
+            mentioned_user_ids = []
 
             if chat_type == 1:
                 if dest_cg_id == -1:
@@ -131,7 +132,6 @@ def register_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-                        is_me_mentioned = sender_user_id in mentioned_user_ids
 
                     elif method_type == methodType.PUT.value:
                         # update a dm message
@@ -154,7 +154,7 @@ def register_message_events(socketio):
                             chat_id = dest_cg_id
                             is_edited = True
 
-                            deleted_user_ids, newly_added_user_ids = update_mentions(
+                            deleted_user_ids, mentioned_user_ids = update_mentions(
                                 access_token=access_token,
                                 message_body=message_body,
                                 queries={
@@ -166,7 +166,6 @@ def register_message_events(socketio):
                                     "message_id": message_id,
                                 },
                             )
-                            is_me_mentioned = sender_user_id in newly_added_user_ids
 
                         else:
                             logger.error("messageIdForPut is required.")
@@ -207,7 +206,6 @@ def register_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-                        is_me_mentioned = sender_user_id in mentioned_user_ids
 
                     elif method_type == methodType.PUT.value:
                         # update a gm message
@@ -230,7 +228,7 @@ def register_message_events(socketio):
                             chat_id = dest_cg_id
                             is_edited = True
 
-                            deleted_user_ids, newly_added_user_ids = update_mentions(
+                            deleted_user_ids, mentioned_user_ids = update_mentions(
                                 access_token=access_token,
                                 message_body=message_body,
                                 queries={
@@ -242,7 +240,6 @@ def register_message_events(socketio):
                                     "message_id": message_id,
                                 },
                             )
-                            is_me_mentioned = sender_user_id in newly_added_user_ids
 
                         else:
                             logger.error("messageIdForPut is required.")
@@ -291,7 +288,6 @@ def register_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-                        is_me_mentioned = sender_user_id in mentioned_user_ids
 
                     elif method_type == methodType.PUT.value:
                         # Update a pm message
@@ -314,7 +310,7 @@ def register_message_events(socketio):
                             chat_id = dest_cg_id
                             is_edited = True
 
-                            deleted_user_ids, newly_added_user_ids = update_mentions(
+                            deleted_user_ids, mentioned_user_ids = update_mentions(
                                 access_token=access_token,
                                 message_body=message_body,
                                 queries={
@@ -326,7 +322,6 @@ def register_message_events(socketio):
                                     "message_id": message_id,
                                 },
                             )
-                            is_me_mentioned = sender_user_id in newly_added_user_ids
 
                         else:
                             logger.error("Either task_id or messageIdForPut is required at least.")
@@ -373,10 +368,9 @@ def register_message_events(socketio):
                     "isEdited": is_edited,
                 }
 
-                # This is the message handler, not thread message handler nor reaction handler.
-                # So, only send an activity for mentioning.
-                ACTIVITY_TYPE = 3
-                IS_THREAD = 0
+                # Set to '1', but if the message includes mentions, the activityId and activityType
+                # will be updated in the react/frontend side by using mentionedUserIds.
+                ACTIVITY_TYPE = 1
                 if chat_type == 3:
                     message_unique_key = f"{chat_id}-{int(task_id) if task_id else -1}"
                 else:
@@ -384,11 +378,10 @@ def register_message_events(socketio):
 
                 activity = {
                     "wsType": "activity",
-                    "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
+                    "activityId": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
                         activity_type=ACTIVITY_TYPE,
                         chat_type=chat_type,
                         chat_id=chat_id,
-                        is_thread=IS_THREAD,
                         message_id=message_id,
                     ),
                     "activityType": ACTIVITY_TYPE,
@@ -396,7 +389,7 @@ def register_message_events(socketio):
                     "chatId": int(chat_id),
                     "chatName": dest_cg_name,
                     "dmPartnerUser": receiver,
-                    "isThread": IS_THREAD == 1,
+                    "isThread": False,
                     "threadId": -1,
                     "messageId": int(message_id),
                     "messageUniqueKey": message_unique_key,
@@ -414,6 +407,7 @@ def register_message_events(socketio):
                     },
                     "reactions": {"myReactions": [], "allReactions": []},
                     "tsSent": ts_created,
+                    "mentionedUserIds": mentioned_user_ids,
                 }
 
                 send_to = None
@@ -432,10 +426,9 @@ def register_message_events(socketio):
                     send(content, to=send_to, callback=acknowledge)
                     pprint(content)
 
-                    # Send only when me is mentioned in the message.
-                    if is_me_mentioned:
-                        send(activity, to=send_to, callback=acknowledge)
-                        pprint(activity)
+                    # Send activity info when me is mentioned or the message is not DM.
+                    send(activity, to=send_to, callback=acknowledge)
+                    pprint(activity)
                 else:
                     logger.info(
                         f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
