@@ -241,14 +241,7 @@ def register_message_reaction_events(socketio):
                     "senderName": connected_user_name,
                     "tsSent": tsNow,
                 },
-                "sender": {
-                    "userName": "",
-                    "userId": "",
-                    "avatarImgPath": "",
-                    "tsLastSeen": "",
-                    "tsJoined": "",
-                    "customStatus": "",
-                },
+                "sender": dict(data["message_sender"]),
                 "reactions": {"myReactions": current_emojis, "allReactions": current_emojis},
                 "tsSent": tsNow,
             }

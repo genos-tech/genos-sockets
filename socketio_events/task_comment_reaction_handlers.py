@@ -115,8 +115,8 @@ def register_task_comment_reaction_events(socketio):
                 "tsSent": tsNow,
             },
             "sender": {
-                "userName": connected_user_name,
-                "userId": connected_user_id,
+                "userName": data["comment_sender_name"],
+                "userId": data["comment_sender_id"],
                 "avatarImgPath": "",
             },
             "reactions": {"myReactions": [reaction], "allReactions": [reaction]},

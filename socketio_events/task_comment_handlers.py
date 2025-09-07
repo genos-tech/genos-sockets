@@ -33,7 +33,8 @@ def register_task_comment_events(socketio):
         method_type = data["method_type"]
         task_id = -1
         project_name = data["project_name"]
-        is_me_mentioned = False
+
+        mentioned_user_ids = []
 
         if method_type == methodType.POST.value:
             # Insert a task comment
@@ -59,7 +60,6 @@ def register_task_comment_events(socketio):
                     "comment_id": response["comment_id"],
                 },
             )
-            is_me_mentioned = connected_user_id in mentioned_user_ids
 
             response_data = {
                 "wsType": "task",
@@ -88,7 +88,7 @@ def register_task_comment_events(socketio):
                 },
             )
 
-            deleted_user_ids, newly_added_user_ids = update_task_comment_mentions(
+            deleted_user_ids, mentioned_user_ids = update_task_comment_mentions(
                 access_token=access_token,
                 comment_body=data["comment_body"],
                 queries={
@@ -98,7 +98,6 @@ def register_task_comment_events(socketio):
                     "comment_id": data["comment_id"],
                 },
             )
-            is_me_mentioned = connected_user_id in newly_added_user_ids
 
             response_data = {
                 "wsType": "task",
@@ -112,10 +111,9 @@ def register_task_comment_events(socketio):
                 "isEdited": True,
             }
 
-        if is_me_mentioned:
-            ACTIVITY_TYPE = 3
-        else:
-            ACTIVITY_TYPE = 1
+        # Set to '1', but if the comment includes mentions, the activityId and activityType
+        # will be updated in the react/frontend side by using mentionedUserIds.
+        ACTIVITY_TYPE = 1
         IS_THREAD = 0
         CHAT_TYPE = 4
         activity = {
@@ -159,6 +157,7 @@ def register_task_comment_events(socketio):
             },
             "reactions": {"myReactions": [], "allReactions": []},
             "tsSent": response["ts_sent_at"],
+            "mentionedUserIds": mentioned_user_ids,
         }
 
         send_to = f"prj-{data["project_id"]}"
