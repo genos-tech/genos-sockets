@@ -2,10 +2,11 @@ import sys
 
 sys.path.append("..")
 
-from flask_socketio import emit
+from flask_socketio import emit, send
 from flask import request
 from pprint import pprint
 
+from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
@@ -22,13 +23,13 @@ def register_join_project_request_events(socketio):
         logger.debug("data:")
         pprint(data)
 
+        connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
         connected_user_email = request.args.get("userEmail")
 
-        joining_team_id = data["teamId"]
-        joining_project_id = data["joiningProjectId"]
-        joining_project_name = data["joiningProjectName"]
+        project_id = data["joiningProjectId"]
+        project_name = data["joiningProjectName"]
 
         access_token = request.headers.get("Authorization")
         if access_token == "":
@@ -48,7 +49,7 @@ def register_join_project_request_events(socketio):
                         {
                             "type": "mention",
                             "props": {
-                                "teamId": joining_team_id,
+                                "teamId": connected_user_team_id,
                                 "userId": connected_user_id,
                                 "teamName": "N/A",
                                 "userName": connected_user_name,
@@ -62,12 +63,12 @@ def register_join_project_request_events(socketio):
                         },
                         {"text": " wants to join ", "type": "text", "styles": {}},
                         {
-                            "text": joining_project_name,
+                            "text": project_name,
                             "type": "text",
-                            "styles": {"code": True},
+                            "styles": {"bold": True, "textColor": "pink"},
                         },
                         {
-                            "text": ".",
+                            "text": " project.",
                             "type": "text",
                             "styles": {},
                         },
@@ -98,18 +99,78 @@ def register_join_project_request_events(socketio):
                 },
             ]
 
-            http_request_with_token(
+            # For approver (project owner)
+            approver_response = http_request_with_token(
                 access_token=access_token,
                 method=methodType.POST,
                 url="inbox/joinProjectRequest/",
                 data={
-                    "team_id": joining_team_id,
+                    "team_id": connected_user_team_id,
                     "sender_id": connected_user_id,
                     "item_body": item_body,
                     "item_type": 2,
-                    "item_optionals": {"project_id": joining_project_id},
+                    "item_optionals": {
+                        "project_id": project_id,
+                        "project_name": project_name,
+                    },
                 },
             )
-        # Send the request to the project owners in real-time
+            send(approver_response, to=approver_response["receiver"], callback=acknowledge)
+            pprint(approver_response)
+
+            item_body = [
+                {
+                    "type": "paragraph",
+                    "props": {
+                        "textColor": "default",
+                        "textAlignment": "left",
+                        "backgroundColor": "default",
+                    },
+                    "content": [
+                        {
+                            "text": "Sent a request to join the project: ",
+                            "type": "text",
+                            "styles": {},
+                        },
+                        {
+                            "text": project_name,
+                            "type": "text",
+                            "styles": {"bold": True, "textColor": "pink"},
+                        },
+                        {
+                            "text": ".",
+                            "type": "text",
+                            "styles": {},
+                        },
+                    ],
+                    "children": [],
+                },
+                {
+                    "type": "paragraph",
+                    "props": {
+                        "textColor": "default",
+                        "textAlignment": "left",
+                        "backgroundColor": "default",
+                    },
+                    "content": [],
+                    "children": [],
+                },
+            ]
+
+            # To requester
+            requester_response = http_request_with_token(
+                access_token=access_token,
+                method=methodType.POST,
+                url="inbox/",
+                data={
+                    "team_id": connected_user_team_id,
+                    "sender_id": connected_user_id,
+                    "receiver_id": connected_user_id,
+                    "item_body": item_body,
+                    "item_type": 0,
+                },
+            )
+            send(requester_response, to=connected_user_id, callback=acknowledge)
+            pprint(requester_response)
 
         logger.info("=================================================")
