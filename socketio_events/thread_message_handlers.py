@@ -519,7 +519,7 @@ def register_thread_message_events(socketio):
                             "systemUserId": system_user_id,
                             "messageId": parent_message["messageId"],
                             "chatName": dest_cg_name,
-                            "dmPartnerUser": parent_message["receiver"],
+                            "dmPartnerUser": parent_message.get("receiver", None),
                             "isThread": False,
                             "content": parent_message["content"],
                             "contentText": content_text,
