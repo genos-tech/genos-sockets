@@ -181,6 +181,17 @@ def register_thread_message_events(socketio):
                             },
                         )
 
+                        parent_message = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.GET,
+                            url="dm/message/",
+                            queries={
+                                "user_id": connected_user_id,
+                                "dm_id": dest_cg_id,
+                                "message_id": thread_id,
+                            },
+                        )
+
                     elif method_type == methodType.PUT.value:
                         # update a dm thread message
                         data = {
@@ -251,6 +262,17 @@ def register_thread_message_events(socketio):
                                 "is_thread_binary": 1,
                                 "thread_id": thread_id,
                                 "message_id": message_id,
+                            },
+                        )
+
+                        parent_message = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.GET,
+                            url="gm/message/",
+                            queries={
+                                "user_id": connected_user_id,
+                                "gm_id": dest_cg_id,
+                                "message_id": thread_id,
                             },
                         )
 
@@ -331,6 +353,17 @@ def register_thread_message_events(socketio):
                             },
                         )
 
+                        parent_message = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.GET,
+                            url="pm/message/",
+                            queries={
+                                "user_id": connected_user_id,
+                                "project_id": dest_cg_id,
+                                "message_id": thread_id,
+                            },
+                        )
+
                     elif method_type == methodType.PUT.value:
                         # update a pm thread message
                         data = {
@@ -365,6 +398,7 @@ def register_thread_message_events(socketio):
                             },
                         )
 
+                content_text = ""
                 if message_id not in [None, -1]:
                     content_text = generate_first_line(thread_message_body[0])
 
@@ -470,9 +504,40 @@ def register_thread_message_events(socketio):
                     logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
                     send(content, to=send_to, callback=acknowledge)
                     pprint(content)
+
                     if send_activity == True and activity:
                         send(activity, to=send_to, callback=acknowledge)
                         pprint(activity)
+
+                    # Send an update parent message for num of replies.
+                    if method_type == methodType.POST.value:
+                        updated_message = {
+                            "wsType": "chat",
+                            "isReactionUpdated": False,
+                            "chatType": chat_type,
+                            "chatId": parent_message["chatId"],
+                            "systemUserId": system_user_id,
+                            "messageId": parent_message["messageId"],
+                            "chatName": dest_cg_name,
+                            "dmPartnerUser": parent_message["receiver"],
+                            "isThread": False,
+                            "content": parent_message["content"],
+                            "contentText": content_text,
+                            "sender": parent_message["sender"],
+                            "tsSent": parent_message["tsSent"],
+                            "tsUpdated": parent_message["tsUpdated"],
+                            "numReplies": parent_message["numReplies"],
+                            "taskId": parent_message["taskId"],
+                            "taskStatus": parent_message["taskStatus"],
+                            "project": parent_message["project"],
+                            "reactions": parent_message["reactions"],
+                            "isEdited": True,
+                        }
+                        logger.info(
+                            f"Broadcasting the following message to everyone in `{send_to}`"
+                        )
+                        send(updated_message, to=send_to, callback=acknowledge)
+                        pprint(updated_message)
                 else:
                     logger.info(
                         f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
