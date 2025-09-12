@@ -153,7 +153,14 @@ def register_message_reaction_events(socketio):
                 queries={"team_id": data["team_id"], "user_id": data["dm_partner_user_id"]},
             )
         else:
-            dm_partner_user = None
+            dm_partner_user = {
+                "userName": "",
+                "userId": "",
+                "avatarImgPath": "",
+                "tsLastSeen": "",
+                "tsJoined": "",
+                "customStatus": "",
+            }
 
         sender = updated_message["sender"]
 

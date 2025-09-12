@@ -418,7 +418,14 @@ def register_thread_message_events(socketio):
                             queries={"team_id": team_id, "user_id": dm_partner_user_id},
                         )
                     else:
-                        receiver = None
+                        receiver = {
+                            "userName": "",
+                            "userId": "",
+                            "avatarImgPath": "",
+                            "tsLastSeen": "",
+                            "tsJoined": "",
+                            "customStatus": "",
+                        }
 
                     content = {
                         "wsType": "chat",
@@ -519,7 +526,17 @@ def register_thread_message_events(socketio):
                             "systemUserId": system_user_id,
                             "messageId": parent_message["messageId"],
                             "chatName": dest_cg_name,
-                            "dmPartnerUser": parent_message.get("receiver", None),
+                            "dmPartnerUser": parent_message.get(
+                                "receiver",
+                                {
+                                    "userName": "",
+                                    "userId": "",
+                                    "avatarImgPath": "",
+                                    "tsLastSeen": "",
+                                    "tsJoined": "",
+                                    "customStatus": "",
+                                },
+                            ),
                             "isThread": False,
                             "content": parent_message["content"],
                             "contentText": content_text,

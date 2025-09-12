@@ -350,7 +350,14 @@ def register_message_events(socketio):
                         queries={"team_id": team_id, "user_id": dm_partner_user_id},
                     )
                 else:
-                    receiver = None
+                    receiver = {
+                        "userName": "",
+                        "userId": "",
+                        "avatarImgPath": "",
+                        "tsLastSeen": "",
+                        "tsJoined": "",
+                        "customStatus": "",
+                    }
 
                 content = {
                     "wsType": "chat",
