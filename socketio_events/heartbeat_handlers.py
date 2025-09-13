@@ -18,10 +18,7 @@ def register_heartbeat_events(socketio):
     @socketio.on("heartbeat")
     def handle_heartbeat(data):
         logger.info("============== WS Heartbeat ==============")
-        logger.debug("request.args:", request.args)
-        team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
-        connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
         if access_token in ["", None]:

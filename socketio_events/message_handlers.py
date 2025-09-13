@@ -27,6 +27,7 @@ def register_message_events(socketio):
 
         team_id = request.args.get("teamId")
         sender_user_id = request.args.get("userId")
+        sender_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
         method_type = data["methodType"]
@@ -64,6 +65,7 @@ def register_message_events(socketio):
             message_id = None
 
             mentioned_user_ids = []
+            last_read_message_id = -1
 
             if chat_type == 1:
                 if dest_cg_id == -1:
@@ -123,6 +125,7 @@ def register_message_events(socketio):
                         ts_created = response["ts_sent_at"]
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["message_id"])
+                        last_read_message_id = int(response["last_read_message_id"])
                         chat_id = dest_cg_id
 
                         mentioned_user_ids = new_mentions(
@@ -156,6 +159,7 @@ def register_message_events(socketio):
                             ts_created = response["ts_sent_at"]
                             ts_updated = response["ts_updated_at"]
                             message_id = int(response["message_id"])
+                            last_read_message_id = int(response["last_read_message_id"])
                             chat_id = dest_cg_id
                             is_edited = True
 
@@ -197,6 +201,7 @@ def register_message_events(socketio):
                         ts_created = response["ts_sent_at"]
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["message_id"])
+                        last_read_message_id = int(response["last_read_message_id"])
                         chat_id = dest_cg_id
 
                         mentioned_user_ids = new_mentions(
@@ -230,6 +235,7 @@ def register_message_events(socketio):
                             ts_created = response["ts_sent_at"]
                             ts_updated = response["ts_updated_at"]
                             message_id = int(response["message_id"])
+                            last_read_message_id = int(response["last_read_message_id"])
                             chat_id = dest_cg_id
                             is_edited = True
 
@@ -279,6 +285,7 @@ def register_message_events(socketio):
                         ts_created = response["ts_sent_at"]
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["message_id"])
+                        last_read_message_id = int(response["last_read_message_id"])
                         chat_id = dest_cg_id
 
                         mentioned_user_ids = new_mentions(
@@ -312,6 +319,7 @@ def register_message_events(socketio):
                             ts_created = response["ts_sent_at"]
                             ts_updated = response["ts_updated_at"]
                             message_id = int(response["message_id"])
+                            last_read_message_id = int(response["last_read_message_id"])
                             chat_id = dest_cg_id
                             is_edited = True
 
@@ -343,14 +351,32 @@ def register_message_events(socketio):
                 )
 
                 if chat_type == 1:
+                    chat_group_name = sender_user_name
                     receiver = http_request_with_token(
                         access_token=access_token,
                         method=methodType.GET,
                         url="team/getTeamMemberInfo/",
                         queries={"team_id": team_id, "user_id": dm_partner_user_id},
                     )
+                    dm_partner_user = sender
                 else:
-                    receiver = None
+                    chat_group_name = dest_cg_name
+                    receiver = {
+                        "userName": "",
+                        "userId": "",
+                        "avatarImgPath": "",
+                        "tsLastSeen": "",
+                        "tsJoined": "",
+                        "customStatus": "",
+                    }
+                    dm_partner_user = {
+                        "userName": "",
+                        "userId": "",
+                        "avatarImgPath": "",
+                        "tsLastSeen": "",
+                        "tsJoined": "",
+                        "customStatus": "",
+                    }
 
                 content = {
                     "wsType": "chat",
@@ -358,19 +384,21 @@ def register_message_events(socketio):
                     "chatId": chat_id,
                     "systemUserId": system_user_id,
                     "messageId": int(message_id),
-                    "chatName": dest_cg_name,
+                    "chatName": chat_group_name,
                     "chatType": chat_type,
-                    "dmPartnerUser": receiver,
+                    "dmPartnerUser": dm_partner_user,
                     "isThread": False,
                     "content": message_body,
                     "contentText": content_text,
                     "sender": sender,
+                    "receiver": receiver,
                     "reactions": {"myReactions": [], "allReactions": []},
                     "taskId": int(task_id) if task_id else None,
                     "taskStatus": task_status if task_status else None,
                     "tsSent": ts_created,
                     "tsUpdated": ts_updated,
                     "isEdited": is_edited,
+                    "lastReadMessageId": last_read_message_id,
                 }
 
                 # Set to '1', but if the message includes mentions, the activityId and activityType
@@ -393,7 +421,7 @@ def register_message_events(socketio):
                     "chatType": chat_type,
                     "chatId": int(chat_id),
                     "chatName": dest_cg_name,
-                    "dmPartnerUser": receiver,
+                    "dmPartnerUser": dm_partner_user,
                     "isThread": False,
                     "threadId": -1,
                     "messageId": int(message_id),
@@ -401,15 +429,20 @@ def register_message_events(socketio):
                     "threadMessageUniqueKey": "",
                     "taskId": int(task_id) if task_id else None,
                     "firstLineContent": content_text,
-                    "latestReaction": {"emoji": "", "senderName": "", "tsSent": ""},
-                    "sender": {
-                        "userName": "",
-                        "userId": "",
-                        "avatarImgPath": "",
-                        "tsLastSeen": "",
-                        "tsJoined": "",
-                        "customStatus": "",
+                    "latestReaction": {
+                        "emoji": "",
+                        "sender": {
+                            "userName": "",
+                            "userId": "",
+                            "avatarImgPath": "",
+                            "tsLastSeen": "",
+                            "tsJoined": "",
+                            "customStatus": "",
+                        },
+                        "tsSent": "",
                     },
+                    "sender": sender,
+                    "receiver": receiver,
                     "reactions": {"myReactions": [], "allReactions": []},
                     "tsSent": ts_created,
                     "mentionedUserIds": mentioned_user_ids,

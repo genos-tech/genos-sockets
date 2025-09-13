@@ -132,15 +132,7 @@ def register_thread_message_events(socketio):
             else:
                 receiver_user_id = dm_partner_user_id
 
-            if chat_type == 1:
-                chat_group_name = (
-                    dest_cg_name if connected_user_name == sender_user_name else sender_user_name
-                )
-            else:
-                chat_group_name = dest_cg_name
-
             if not do_nothing:
-
                 if chat_type == 1:
                     if method_type == methodType.POST.value:
                         # insert a dm thread message
@@ -411,14 +403,32 @@ def register_thread_message_events(socketio):
                     )
 
                     if chat_type == 1:
+                        chat_group_name = sender_user_name
                         receiver = http_request_with_token(
                             access_token=access_token,
                             method=methodType.GET,
                             url="team/getTeamMemberInfo/",
                             queries={"team_id": team_id, "user_id": dm_partner_user_id},
                         )
+                        dm_partner_user = sender
                     else:
-                        receiver = None
+                        chat_group_name = dest_cg_name
+                        receiver = {
+                            "userName": "",
+                            "userId": "",
+                            "avatarImgPath": "",
+                            "tsLastSeen": "",
+                            "tsJoined": "",
+                            "customStatus": "",
+                        }
+                        dm_partner_user = {
+                            "userName": "",
+                            "userId": "",
+                            "avatarImgPath": "",
+                            "tsLastSeen": "",
+                            "tsJoined": "",
+                            "customStatus": "",
+                        }
 
                     content = {
                         "wsType": "chat",
@@ -429,11 +439,12 @@ def register_thread_message_events(socketio):
                         "messageId": message_id,
                         "chatName": chat_group_name,
                         "chatType": chat_type,
-                        "dmPartnerUser": receiver,
+                        "dmPartnerUser": dm_partner_user,
                         "isThread": True,
                         "content": thread_message_body,
                         "contentText": content_text,
                         "sender": sender,
+                        "receiver": receiver,
                         "taskId": int(task_id) if task_id else None,
                         "taskStatus": None,
                         "tsSent": ts_created,
@@ -459,8 +470,8 @@ def register_thread_message_events(socketio):
                     "activityType": ACTIVITY_TYPE,
                     "chatType": chat_type,
                     "chatId": int(dest_cg_id),
-                    "chatName": dest_cg_name,
-                    "dmPartnerUser": receiver,
+                    "chatName": chat_group_name,
+                    "dmPartnerUser": dm_partner_user,
                     "isThread": True,
                     "threadId": int(thread_id),
                     "messageId": int(message_id),
@@ -482,8 +493,20 @@ def register_thread_message_events(socketio):
                         "systemUserId": "",
                     },
                     "firstLineContent": content_text,
-                    "latestReaction": {"emoji": "", "senderName": "", "tsSent": ""},
+                    "latestReaction": {
+                        "emoji": "",
+                        "sender": {
+                            "userName": "",
+                            "userId": "",
+                            "avatarImgPath": "",
+                            "tsLastSeen": "",
+                            "tsJoined": "",
+                            "customStatus": "",
+                        },
+                        "tsSent": "",
+                    },
                     "sender": sender,
+                    "receiver": receiver,
                     "reactions": {"myReactions": [], "allReactions": []},
                     "tsSent": ts_created,
                     "mentionedUserIds": mentioned_user_ids,
@@ -519,10 +542,21 @@ def register_thread_message_events(socketio):
                             "systemUserId": system_user_id,
                             "messageId": parent_message["messageId"],
                             "chatName": dest_cg_name,
-                            "dmPartnerUser": parent_message.get("receiver", None),
+                            "dmPartnerUser": parent_message.get(
+                                "receiver",
+                                {
+                                    "userName": "",
+                                    "userId": "",
+                                    "avatarImgPath": "",
+                                    "tsLastSeen": "",
+                                    "tsJoined": "",
+                                    "customStatus": "",
+                                },
+                            ),
                             "isThread": False,
                             "content": parent_message["content"],
                             "contentText": content_text,
+                            "receiver": parent_message["receiver"],
                             "sender": parent_message["sender"],
                             "tsSent": parent_message["tsSent"],
                             "tsUpdated": parent_message["tsUpdated"],
