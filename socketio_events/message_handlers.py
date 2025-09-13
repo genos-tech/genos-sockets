@@ -65,6 +65,7 @@ def register_message_events(socketio):
             message_id = None
 
             mentioned_user_ids = []
+            last_read_message_id = -1
 
             if chat_type == 1:
                 if dest_cg_id == -1:
@@ -124,6 +125,7 @@ def register_message_events(socketio):
                         ts_created = response["ts_sent_at"]
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["message_id"])
+                        last_read_message_id = int(response["last_read_message_id"])
                         chat_id = dest_cg_id
 
                         mentioned_user_ids = new_mentions(
@@ -157,6 +159,7 @@ def register_message_events(socketio):
                             ts_created = response["ts_sent_at"]
                             ts_updated = response["ts_updated_at"]
                             message_id = int(response["message_id"])
+                            last_read_message_id = int(response["last_read_message_id"])
                             chat_id = dest_cg_id
                             is_edited = True
 
@@ -198,6 +201,7 @@ def register_message_events(socketio):
                         ts_created = response["ts_sent_at"]
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["message_id"])
+                        last_read_message_id = int(response["last_read_message_id"])
                         chat_id = dest_cg_id
 
                         mentioned_user_ids = new_mentions(
@@ -231,6 +235,7 @@ def register_message_events(socketio):
                             ts_created = response["ts_sent_at"]
                             ts_updated = response["ts_updated_at"]
                             message_id = int(response["message_id"])
+                            last_read_message_id = int(response["last_read_message_id"])
                             chat_id = dest_cg_id
                             is_edited = True
 
@@ -280,6 +285,7 @@ def register_message_events(socketio):
                         ts_created = response["ts_sent_at"]
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["message_id"])
+                        last_read_message_id = int(response["last_read_message_id"])
                         chat_id = dest_cg_id
 
                         mentioned_user_ids = new_mentions(
@@ -313,6 +319,7 @@ def register_message_events(socketio):
                             ts_created = response["ts_sent_at"]
                             ts_updated = response["ts_updated_at"]
                             message_id = int(response["message_id"])
+                            last_read_message_id = int(response["last_read_message_id"])
                             chat_id = dest_cg_id
                             is_edited = True
 
@@ -391,6 +398,7 @@ def register_message_events(socketio):
                     "tsSent": ts_created,
                     "tsUpdated": ts_updated,
                     "isEdited": is_edited,
+                    "lastReadMessageId": last_read_message_id,
                 }
 
                 # Set to '1', but if the message includes mentions, the activityId and activityType
