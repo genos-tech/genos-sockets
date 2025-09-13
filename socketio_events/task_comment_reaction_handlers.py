@@ -111,7 +111,14 @@ def register_task_comment_reaction_events(socketio):
             "firstLineContent": generate_first_line(data["comment_body"][0]),
             "latestReaction": {
                 "emoji": data["reaction_emoji"],
-                "senderName": connected_user_name,
+                "sender": {
+                    "userName": connected_user_name,
+                    "userId": connected_user_id,
+                    "avatarImgPath": "",
+                    "tsLastSeen": "",
+                    "tsJoined": "",
+                    "customStatus": "",
+                },
                 "tsSent": tsNow,
             },
             "sender": {

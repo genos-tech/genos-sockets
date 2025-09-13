@@ -149,7 +149,18 @@ def register_task_comment_events(socketio):
                 "systemUserId": None,
             },
             "firstLineContent": generate_first_line(data["comment_body"][0]),
-            "latestReaction": {"emoji": "", "senderName": "", "tsSent": ""},
+            "latestReaction": {
+                "emoji": "",
+                "sender": {
+                    "userName": "",
+                    "userId": "",
+                    "avatarImgPath": "",
+                    "tsLastSeen": "",
+                    "tsJoined": "",
+                    "customStatus": "",
+                },
+                "tsSent": "",
+            },
             "sender": {
                 "userName": connected_user_name,
                 "userId": connected_user_id,

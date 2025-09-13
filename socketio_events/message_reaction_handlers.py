@@ -162,14 +162,16 @@ def register_message_reaction_events(socketio):
                 "customStatus": "",
             }
 
-        sender = updated_message["sender"]
+        if int(data["chat_type"]) == 1:
+            chat_name = dm_partner_user["userName"]
+        else:
+            chat_name = data["chat_name"]
 
         updated_message["wsType"] = "chat"
         updated_message["isReactionUpdated"] = True
         updated_message["chatType"] = data["chat_type"]
-        updated_message["chatName"] = data["chat_name"]
+        updated_message["chatName"] = chat_name
         updated_message["dmPartnerUser"] = dm_partner_user
-        updated_message["sender"] = sender
         updated_message["isEdited"] = True
 
         if is_reaction_deleted == False:
@@ -234,7 +236,7 @@ def register_message_reaction_events(socketio):
                 "activityType": ACTIVITY_TYPE,
                 "chatType": data["chat_type"],
                 "chatId": int(data["chat_id"]),
-                "chatName": data["chat_name"],
+                "chatName": chat_name,
                 "dmPartnerUser": dm_partner_user,
                 "isThread": is_thread == 1,
                 "threadId": thread_id,
@@ -245,10 +247,18 @@ def register_message_reaction_events(socketio):
                 "firstLineContent": generate_first_line(data["message_body"][0]),
                 "latestReaction": {
                     "emoji": data["reaction_emoji"],
-                    "senderName": connected_user_name,
+                    "sender": {
+                        "userName": connected_user_name,
+                        "userId": connected_user_id,
+                        "avatarImgPath": "",
+                        "tsLastSeen": "",
+                        "tsJoined": "",
+                        "customStatus": "",
+                    },
                     "tsSent": tsNow,
                 },
-                "sender": dict(data["message_sender"]),
+                "sender": updated_message["sender"],
+                "receiver": updated_message["receiver"],
                 "reactions": {"myReactions": current_emojis, "allReactions": current_emojis},
                 "tsSent": tsNow,
             }
