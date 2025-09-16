@@ -30,17 +30,17 @@ def register_message_events(socketio):
         sender_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
-        method_type = data["methodType"]
-        message_body = data["message"]
-        dest_cg_name = data["destCGName"]
-        dest_cg_id = int(data["destCGId"])
-        chat_type = int(data["chatType"])
-        dm_partner_user_id = data["dmPartnerUserId"]
-        task_id = data["taskId"]
-        task_status = data["taskStatus"]
-        system_user_id = data["systemUserId"]
+        method_type = data.get("methodType")
+        message_body = data.get("message")
+        dest_cg_name = data.get("destCGName")
+        dest_cg_id = int(data.get("destCGId"))
+        chat_type = int(data.get("chatType"))
+        dm_partner_user_id = data.get("dmPartnerUserId")
+        task_id = data.get("taskId")
+        task_status = data.get("taskStatus")
+        system_user_id = data.get("systemUserId")
 
-        message_id_for_put_method = data["messageIdForPut"]
+        message_id_for_put_method = data.get("messageIdForPut")
 
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
@@ -392,7 +392,7 @@ def register_message_events(socketio):
                     "contentText": content_text,
                     "sender": sender,
                     "receiver": receiver,
-                    "reactions": {"myReactions": [], "allReactions": []},
+                    "reactions": [],
                     "taskId": int(task_id) if task_id else None,
                     "taskStatus": task_status if task_status else None,
                     "tsSent": ts_created,
@@ -409,6 +409,11 @@ def register_message_events(socketio):
                 else:
                     message_unique_key = f"{chat_id}-{message_id}"
 
+                dm_partner_user_id = dm_partner_user.get("userId", "")
+                dm_partner_user_name = dm_partner_user.get("userName", "")
+                dm_partner_user_email = dm_partner_user.get("userEmail", "")
+                sender_id = sender.get("userId", "")
+
                 activity = {
                     "wsType": "activity",
                     "activityId": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
@@ -421,7 +426,9 @@ def register_message_events(socketio):
                     "chatType": chat_type,
                     "chatId": int(chat_id),
                     "chatName": dest_cg_name,
-                    "dmPartnerUser": dm_partner_user,
+                    "dmPartnerUserId": dm_partner_user_id,
+                    "dmPartnerUserName": dm_partner_user_name,
+                    "dmPartnerUserEmail": dm_partner_user_email,
                     "isThread": False,
                     "threadId": -1,
                     "messageId": int(message_id),
@@ -441,9 +448,9 @@ def register_message_events(socketio):
                         },
                         "tsSent": "",
                     },
-                    "sender": sender,
+                    "senderId": sender_id,
                     "receiver": receiver,
-                    "reactions": {"myReactions": [], "allReactions": []},
+                    "reactions": [],
                     "tsSent": ts_created,
                     "mentionedUserIds": mentioned_user_ids,
                 }
@@ -464,13 +471,67 @@ def register_message_events(socketio):
                     send(content, to=send_to, callback=acknowledge)
                     pprint(content)
 
-                    # Send activity info when me is mentioned or the message is not DM.
                     send(activity, to=send_to, callback=acknowledge)
                     pprint(activity)
                 else:
                     logger.info(
                         f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
                     )
+
+                dm_partner_user_id = dm_partner_user.get("userId", None)
+                task_id = int(task_id) if task_id else None
+                if task_id:
+                    project = dest_cg_id if chat_type in [3, 4] else None
+                else:
+                    project = None
+
+                activity_to_db = {
+                    "team": team_id,
+                    "activity_id": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
+                        activity_type=ACTIVITY_TYPE,
+                        chat_type=chat_type,
+                        chat_id=chat_id,
+                        message_id=message_id,
+                    ),
+                    "activity_type": ACTIVITY_TYPE,
+                    "chat_type": chat_type,
+                    "chat_id": int(chat_id),
+                    "chat_name": dest_cg_name,
+                    "dm_partner_user": dm_partner_user_id,
+                    "is_thread": False,
+                    "thread_id": -1,
+                    "message_id": int(message_id),
+                    "message_unique_key": message_unique_key,
+                    "thread_message_unique_key": None,
+                    "task": task_id,
+                    "project": project,
+                    "first_line_content": content_text,
+                    "latest_reaction": {
+                        "emoji": "",
+                        "sender": {
+                            "userName": "",
+                            "userId": "",
+                            "avatarImgPath": "",
+                            "tsLastSeen": "",
+                            "tsJoined": "",
+                            "customStatus": "",
+                        },
+                        "tsSent": "",
+                    },
+                    "latest_reaction_user": None,
+                    "sender": sender["userId"],
+                    "receiver": receiver["userId"],
+                    "reactions": [],
+                    "mentioned_user_ids": mentioned_user_ids,
+                    "is_read": False,
+                }
+
+                http_request_with_token(
+                    access_token=access_token,
+                    method=methodType.PUT,
+                    url="chat/activity/",
+                    data=activity_to_db,
+                )
 
             else:
                 logger.warning("No message broadcasted")
