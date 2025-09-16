@@ -24,12 +24,13 @@ def register_message_reaction_events(socketio):
         logger.debug("data:")
         pprint(data)
 
+        connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
-        method_type = data["method_type"]
-        current_emojis = list(data["current_emojis"])
+        method_type = data.get("method_type")
+        current_emojis = list(data.get("current_emojis"))
         is_reaction_deleted = False
         send_activity = data.get("send_activity", True)
 
@@ -39,14 +40,14 @@ def register_message_reaction_events(socketio):
                 method=methodType.POST,
                 url="chat/reaction/",
                 data={
-                    "team_id": data["team_id"],
+                    "team_id": data.get("team_id"),
                     "sender_id": connected_user_id,
-                    "chat_type": data["chat_type"],
-                    "chat_id": data["chat_id"],
-                    "thread_id": data["thread_id"],
-                    "message_id": data["message_id"],
-                    "is_thread_binary": data["is_thread_binary"],
-                    "reaction_emoji": data["reaction_emoji"],
+                    "chat_type": data.get("chat_type"),
+                    "chat_id": data.get("chat_id"),
+                    "thread_id": data.get("thread_id"),
+                    "message_id": data.get("message_id"),
+                    "is_thread_binary": data.get("is_thread_binary"),
+                    "reaction_emoji": data.get("reaction_emoji"),
                 },
             )
 
@@ -57,100 +58,103 @@ def register_message_reaction_events(socketio):
                 method=methodType.DELETE,
                 url="chat/reaction/",
                 queries={
-                    "team_id": data["team_id"],
+                    "team_id": data.get("team_id"),
                     "sender_id": connected_user_id,
-                    "chat_type": data["chat_type"],
-                    "chat_id": data["chat_id"],
-                    "thread_id": data["thread_id"],
-                    "message_id": data["message_id"],
-                    "is_thread_binary": data["is_thread_binary"],
-                    "reaction_emoji": data["reaction_emoji"],
+                    "chat_type": data.get("chat_type"),
+                    "chat_id": data.get("chat_id"),
+                    "thread_id": data.get("thread_id"),
+                    "message_id": data.get("message_id"),
+                    "is_thread_binary": data.get("is_thread_binary"),
+                    "reaction_emoji": data.get("reaction_emoji"),
                 },
             )
 
         updated_message = {}
-        if int(data["is_thread_binary"]) == 0:
-            if int(data["chat_type"]) == 1:
+        if int(data.get("is_thread_binary")) == 0:
+            if int(data.get("chat_type")) == 1:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
                     url="dm/message/",
                     queries={
                         "user_id": connected_user_id,
-                        "dm_id": data["chat_id"],
-                        "message_id": data["message_id"],
+                        "dm_id": data.get("chat_id"),
+                        "message_id": data.get("message_id"),
                     },
                 )
-            elif int(data["chat_type"]) == 2:
+            elif int(data.get("chat_type")) == 2:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
                     url="gm/message/",
                     queries={
                         "user_id": connected_user_id,
-                        "gm_id": data["chat_id"],
-                        "message_id": data["message_id"],
+                        "gm_id": data.get("chat_id"),
+                        "message_id": data.get("message_id"),
                     },
                 )
-            elif int(data["chat_type"]) in [3, 4]:
+            elif int(data.get("chat_type")) in [3, 4]:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
                     url="pm/message/",
                     queries={
                         "user_id": connected_user_id,
-                        "project_id": data["chat_id"],
-                        "message_id": data["message_id"],
+                        "project_id": data.get("chat_id"),
+                        "message_id": data.get("message_id"),
                     },
                 )
 
             updated_message["isThread"] = False
         else:
-            if int(data["chat_type"]) == 1:
+            if int(data.get("chat_type")) == 1:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
                     url="dm/threadMessage/",
                     queries={
                         "user_id": connected_user_id,
-                        "dm_id": data["chat_id"],
-                        "thread_id": data["thread_id"],
-                        "message_id": data["message_id"],
+                        "dm_id": data.get("chat_id"),
+                        "thread_id": data.get("thread_id"),
+                        "message_id": data.get("message_id"),
                     },
                 )
-            elif int(data["chat_type"]) == 2:
+            elif int(data.get("chat_type")) == 2:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
                     url="gm/threadMessage/",
                     queries={
                         "user_id": connected_user_id,
-                        "gm_id": data["chat_id"],
-                        "thread_id": data["thread_id"],
-                        "message_id": data["message_id"],
+                        "gm_id": data.get("chat_id"),
+                        "thread_id": data.get("thread_id"),
+                        "message_id": data.get("message_id"),
                     },
                 )
-            elif int(data["chat_type"]) in [3, 4]:
+            elif int(data.get("chat_type")) in [3, 4]:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
                     url="pm/threadMessage/",
                     queries={
                         "user_id": connected_user_id,
-                        "project_id": data["chat_id"],
-                        "thread_id": data["thread_id"],
-                        "message_id": data["message_id"],
+                        "project_id": data.get("chat_id"),
+                        "thread_id": data.get("thread_id"),
+                        "message_id": data.get("message_id"),
                     },
                 )
 
             updated_message["isThread"] = True
 
-        if int(data["chat_type"]) == 1:
+        if int(data.get("chat_type")) == 1:
             dm_partner_user = http_request_with_token(
                 access_token=access_token,
                 method=methodType.GET,
                 url="team/getTeamMemberInfo/",
-                queries={"team_id": data["team_id"], "user_id": data["dm_partner_user_id"]},
+                queries={
+                    "team_id": data.get("team_id"),
+                    "user_id": data.get("dm_partner_user_id"),
+                },
             )
         else:
             dm_partner_user = {
@@ -162,14 +166,14 @@ def register_message_reaction_events(socketio):
                 "customStatus": "",
             }
 
-        if int(data["chat_type"]) == 1:
+        if int(data.get("chat_type")) == 1:
             chat_name = dm_partner_user["userName"]
         else:
-            chat_name = data["chat_name"]
+            chat_name = data.get("chat_name")
 
         updated_message["wsType"] = "chat"
         updated_message["isReactionUpdated"] = True
-        updated_message["chatType"] = data["chat_type"]
+        updated_message["chatType"] = data.get("chat_type")
         updated_message["chatName"] = chat_name
         updated_message["dmPartnerUser"] = dm_partner_user
         updated_message["isEdited"] = True
@@ -177,11 +181,11 @@ def register_message_reaction_events(socketio):
         if is_reaction_deleted == False:
             ACTIVITY_TYPE = 2
             tsNow = get_utc_now_millisec_str()
-            is_thread = int(data["is_thread_binary"])
+            is_thread = int(data.get("is_thread_binary"))
             current_emojis.append(
                 {
                     "id": int(response["reaction_id"]),
-                    "emoji": data["reaction_emoji"],
+                    "emoji": data.get("reaction_emoji"),
                     "sender": {
                         "userName": connected_user_name,
                         "userId": connected_user_id,
@@ -194,59 +198,66 @@ def register_message_reaction_events(socketio):
                 }
             )
 
-            thread_id = data["thread_id"] if is_thread == 1 else -1
+            thread_id = data.get("thread_id") if is_thread == 1 else -1
 
-            if int(data["chat_type"]) == 3:
-                message_unique_key = f"{data["chat_id"]}-{updated_message.get("taskId", -1)}"
+            if int(data.get("chat_type")) == 3:
+                message_unique_key = f"{data.get("chat_id")}-{updated_message.get("taskId", -1)}"
                 if is_thread == 1:
-                    thread_message_unique_key = f"{data["chat_id"]}-{updated_message.get("taskId", -1)}-{data["message_id"]}"
+                    thread_message_unique_key = f"{data.get("chat_id")}-{updated_message.get("taskId", -1)}-{data.get("message_id")}"
                 else:
                     thread_message_unique_key = ""
             else:
                 if is_thread == 1:
-                    message_unique_key = f"{data["chat_id"]}-{thread_id}"
+                    message_unique_key = f"{data.get("chat_id")}-{thread_id}"
                     thread_message_unique_key = (
-                        f"{data["chat_id"]}-{thread_id}-{data["message_id"]}"
+                        f"{data.get("chat_id")}-{thread_id}-{data.get("message_id")}"
                     )
                 else:
-                    message_unique_key = f"{data["chat_id"]}-{data["message_id"]}"
+                    message_unique_key = f"{data.get("chat_id")}-{data.get("message_id")}"
                     thread_message_unique_key = ""
 
             if is_thread == 1:
                 activity_id = (
                     "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
                         activity_type=ACTIVITY_TYPE,
-                        chat_type=data["chat_type"],
-                        chat_id=data["chat_id"],
+                        chat_type=data.get("chat_type"),
+                        chat_id=data.get("chat_id"),
                         thread_id=thread_id,
-                        message_id=data["message_id"],
+                        message_id=data.get("message_id"),
                     )
                 )
             else:
                 activity_id = "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
                     activity_type=ACTIVITY_TYPE,
-                    chat_type=data["chat_type"],
-                    chat_id=data["chat_id"],
-                    message_id=data["message_id"],
+                    chat_type=data.get("chat_type"),
+                    chat_id=data.get("chat_id"),
+                    message_id=data.get("message_id"),
                 )
+
+            dm_partner_user_id = dm_partner_user.get("userId", "")
+            dm_partner_user_name = dm_partner_user.get("userName", "")
+            dm_partner_user_email = dm_partner_user.get("userEmail", "")
+            sender_id = updated_message["sender"]["userId"]
 
             activity = {
                 "wsType": "activity",
                 "activityId": activity_id,
                 "activityType": ACTIVITY_TYPE,
-                "chatType": data["chat_type"],
-                "chatId": int(data["chat_id"]),
+                "chatType": data.get("chat_type"),
+                "chatId": int(data.get("chat_id")),
                 "chatName": chat_name,
-                "dmPartnerUser": dm_partner_user,
+                "dmPartnerUserId": dm_partner_user_id,
+                "dmPartnerUserName": dm_partner_user_name,
+                "dmPartnerUserEmail": dm_partner_user_email,
                 "isThread": is_thread == 1,
                 "threadId": thread_id,
-                "messageId": int(data["message_id"]),
+                "messageId": int(data.get("message_id")),
                 "messageUniqueKey": message_unique_key,
                 "threadMessageUniqueKey": thread_message_unique_key,
                 "taskId": updated_message.get("taskId", -1),
-                "firstLineContent": generate_first_line(data["message_body"][0]),
+                "firstLineContent": generate_first_line(data.get("message_body")[0]),
                 "latestReaction": {
-                    "emoji": data["reaction_emoji"],
+                    "emoji": data.get("reaction_emoji"),
                     "sender": {
                         "userName": connected_user_name,
                         "userId": connected_user_id,
@@ -257,22 +268,74 @@ def register_message_reaction_events(socketio):
                     },
                     "tsSent": tsNow,
                 },
-                "sender": updated_message["sender"],
+                "senderId": sender_id,
                 "receiver": updated_message["receiver"],
-                "reactions": {"myReactions": current_emojis, "allReactions": current_emojis},
+                "reactions": current_emojis,
                 "tsSent": tsNow,
             }
 
+            dm_partner_user_id = dm_partner_user.get("userId", None)
+            task_id = updated_message.get("taskId", None)
+            if task_id:
+                project = data.get("chat_id") if int(data.get("chat_type")) in [3, 4] else None
+            else:
+                project = None
+
+            # Save reaction only when sender != reaction_user
+            if str(updated_message["sender"]["userId"]) != str(connected_user_id):
+                activity_to_db = {
+                    "team": connected_user_team_id,
+                    "activity_id": activity_id,
+                    "activity_type": ACTIVITY_TYPE,
+                    "chat_type": data.get("chat_type"),
+                    "chat_id": int(data.get("chat_id")),
+                    "chat_name": chat_name,
+                    "dm_partner_user": dm_partner_user_id,
+                    "is_thread": is_thread == 1,
+                    "thread_id": thread_id,
+                    "message_id": int(data.get("message_id")),
+                    "message_unique_key": message_unique_key,
+                    "thread_message_unique_key": thread_message_unique_key,
+                    "task": task_id,
+                    "project": project,
+                    "first_line_content": generate_first_line(data.get("message_body")[0]),
+                    "latest_reaction": {
+                        "emoji": data.get("reaction_emoji"),
+                        "sender": {
+                            "userName": connected_user_name,
+                            "userId": connected_user_id,
+                            "avatarImgPath": "",
+                            "tsLastSeen": "",
+                            "tsJoined": "",
+                            "customStatus": "",
+                        },
+                        "tsSent": tsNow,
+                    },
+                    "latest_reaction_user": connected_user_id,
+                    "sender": updated_message["sender"]["userId"],
+                    "receiver": updated_message["receiver"]["userId"],
+                    "reactions": current_emojis,
+                    "mentioned_user_ids": [],
+                    "is_read": False,
+                }
+
+                http_request_with_token(
+                    access_token=access_token,
+                    method=methodType.PUT,
+                    url="chat/activity/",
+                    data=activity_to_db,
+                )
+
         send_to = None
-        match int(data["chat_type"]):
+        match int(data.get("chat_type")):
             case 1:
-                send_to = f"dm-{data["chat_id"]}"
+                send_to = f"dm-{data.get("chat_id")}"
             case 2:
-                send_to = f"gm-{data["chat_id"]}"
+                send_to = f"gm-{data.get("chat_id")}"
             case 3:
-                send_to = f"prj-{data["chat_id"]}"
+                send_to = f"prj-{data.get("chat_id")}"
             case 4:
-                send_to = f"prj-{data["chat_id"]}"
+                send_to = f"prj-{data.get("chat_id")}"
 
         if send_to:
             logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
@@ -284,5 +347,5 @@ def register_message_reaction_events(socketio):
                 pprint(activity)
         else:
             logger.info(
-                f"Failed to set `send_to` variable due to unexpected `chat_type`: {data["chat_type"]}"
+                f"Failed to set `send_to` variable due to unexpected `chat_type`: {data.get("chat_type")}"
             )

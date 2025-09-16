@@ -30,28 +30,28 @@ def register_thread_message_events(socketio):
         connected_user_id = request.args.get("userId")
         access_token = request.headers.get("Authorization")
 
-        method_type = data["methodType"]
-        is_init = bool(data["isInit"])
-        root_message_ts_sent = data["rootMessageTSSent"]
+        method_type = data.get("methodType")
+        is_init = bool(data.get("isInit"))
+        root_message_ts_sent = data.get("rootMessageTSSent")
         root_message_sender_id = (
-            data["rootMessageSenderId"] if data["rootMessageSenderId"] else None
+            data.get("rootMessageSenderId") if data.get("rootMessageSenderId") else None
         )
         root_message_receiver_id = (
-            data["rootMessageReceiverId"] if data["rootMessageReceiverId"] else None
+            data.get("rootMessageReceiverId") if data.get("rootMessageReceiverId") else None
         )
-        thread_id = int(data["threadId"]) if data["threadId"] else None
-        chat_type = int(data["chatType"])
-        dm_partner_user_id = data["dmPartnerUserId"]
-        thread_message_body = data["threadMessage"]
-        sender_user_id = data["senderId"]
-        sender_user_name = data["senderName"]
-        dest_cg_name = data["destCGName"]
-        dest_cg_id = int(data["destCGId"])
-        task_id = data["taskId"]
-        system_user_id = data["systemUserId"]
+        thread_id = int(data.get("threadId")) if data.get("threadId") else None
+        chat_type = int(data.get("chatType"))
+        dm_partner_user_id = data.get("dmPartnerUserId")
+        thread_message_body = data.get("threadMessage")
+        sender_user_id = data.get("senderId")
+        sender_user_name = data.get("senderName")
+        dest_cg_name = data.get("destCGName")
+        dest_cg_id = int(data.get("destCGId"))
+        task_id = data.get("taskId")
+        system_user_id = data.get("systemUserId")
         send_activity = data.get("sendActivity", True)
 
-        message_id_for_put_method = data["messageIdForPut"]
+        message_id_for_put_method = data.get("messageIdForPut")
 
         activity = None
 
@@ -457,7 +457,11 @@ def register_thread_message_events(socketio):
                 # Set to '1', but if the message includes mentions, the activityId and activityType
                 # will be updated in the react/frontend side by using mentionedUserIds.
                 ACTIVITY_TYPE = 1
-                _task_id = int(task_id) if task_id else -1
+                _task_id = int(task_id) if task_id else None
+                dm_partner_user_id = dm_partner_user.get("userId", "")
+                dm_partner_user_name = dm_partner_user.get("userName", "")
+                dm_partner_user_email = dm_partner_user.get("userEmail", "")
+                sender_id = sender["userId"]
                 activity = {
                     "wsType": "activity",
                     "activityId": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
@@ -471,7 +475,9 @@ def register_thread_message_events(socketio):
                     "chatType": chat_type,
                     "chatId": int(dest_cg_id),
                     "chatName": chat_group_name,
-                    "dmPartnerUser": dm_partner_user,
+                    "dmPartnerUserId": dm_partner_user_id,
+                    "dmPartnerUserName": dm_partner_user_name,
+                    "dmPartnerUserEmail": dm_partner_user_email,
                     "isThread": True,
                     "threadId": int(thread_id),
                     "messageId": int(message_id),
@@ -486,12 +492,8 @@ def register_thread_message_events(socketio):
                         else f"{dest_cg_id}-{_task_id}-{message_id}"
                     ),
                     "taskId": _task_id,
-                    "project": {
-                        "projectId": int(dest_cg_id),
-                        "projectName": dest_cg_name,
-                        "isJoined": True if task_id else False,
-                        "systemUserId": "",
-                    },
+                    "projectId": int(dest_cg_id),
+                    "projectName": dest_cg_name,
                     "firstLineContent": content_text,
                     "latestReaction": {
                         "emoji": "",
@@ -505,9 +507,10 @@ def register_thread_message_events(socketio):
                         },
                         "tsSent": "",
                     },
-                    "sender": sender,
+                    "latest_reaction_user": None,
+                    "senderId": sender_id,
                     "receiver": receiver,
-                    "reactions": {"myReactions": [], "allReactions": []},
+                    "reactions": [],
                     "tsSent": ts_created,
                     "mentionedUserIds": mentioned_user_ids,
                 }
@@ -576,5 +579,67 @@ def register_thread_message_events(socketio):
                     logger.info(
                         f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
                     )
+
+                dm_partner_user_id = dm_partner_user.get("userId", None)
+                if _task_id:
+                    project = int(dest_cg_id)
+                else:
+                    project = None
+
+                activity_to_db = {
+                    "team": team_id,
+                    "activity_id": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
+                        activity_type=ACTIVITY_TYPE,
+                        chat_type=chat_type,
+                        chat_id=dest_cg_id,
+                        thread_id=thread_id,
+                        message_id=message_id,
+                    ),
+                    "activity_type": ACTIVITY_TYPE,
+                    "chat_type": chat_type,
+                    "chat_id": int(dest_cg_id),
+                    "chat_name": chat_group_name,
+                    "dm_partner_user": dm_partner_user_id,
+                    "is_thread": True,
+                    "thread_id": int(thread_id),
+                    "message_id": int(message_id),
+                    "message_unique_key": (
+                        f"{dest_cg_id}-{thread_id}"
+                        if chat_type != 3
+                        else f"{dest_cg_id}-{_task_id}"
+                    ),
+                    "thread_message_unique_key": (
+                        f"{dest_cg_id}-{thread_id}-{message_id}"
+                        if chat_type != 3
+                        else f"{dest_cg_id}-{_task_id}-{message_id}"
+                    ),
+                    "task": _task_id,
+                    "project": project,
+                    "first_line_content": content_text,
+                    "latest_reaction": {
+                        "emoji": "",
+                        "sender": {
+                            "userName": "",
+                            "userId": "",
+                            "avatarImgPath": "",
+                            "tsLastSeen": "",
+                            "tsJoined": "",
+                            "customStatus": "",
+                        },
+                        "tsSent": "",
+                    },
+                    "sender": sender["userId"],
+                    "receiver": receiver["userId"],
+                    "reactions": [],
+                    "mentioned_user_ids": mentioned_user_ids,
+                    "is_read": False,
+                }
+
+                http_request_with_token(
+                    access_token=access_token,
+                    method=methodType.PUT,
+                    url="chat/activity/",
+                    data=activity_to_db,
+                )
 
         logger.info("=================================================")
