@@ -14,6 +14,9 @@ from django_request_handlers.main_handler import methodType, http_request_with_t
 
 logger = CustomLogger.setup_logger()
 
+ACTIVITY_TYPE = 2
+CHAT_TYPE = 4
+
 
 def register_task_comment_reaction_events(socketio):
     @socketio.on("task_comment_reaction")
@@ -32,6 +35,7 @@ def register_task_comment_reaction_events(socketio):
         method_type = data["method_type"]
         project_name = data["project_name"]
 
+        # Insert a new reaction
         if method_type == methodType.POST.value:
             response = http_request_with_token(
                 access_token=access_token,
@@ -46,6 +50,7 @@ def register_task_comment_reaction_events(socketio):
                 },
             )
 
+        # Delete the existing reaction
         elif method_type == methodType.DELETE.value:
             response = http_request_with_token(
                 access_token=access_token,
@@ -60,9 +65,6 @@ def register_task_comment_reaction_events(socketio):
                 },
             )
 
-        ACTIVITY_TYPE = 2
-        IS_THREAD = 0
-        CHAT_TYPE = 4
         tsNow = get_utc_now_millisec_str()
         reaction = {
             "id": int(response["reaction_id"]),
@@ -92,7 +94,7 @@ def register_task_comment_reaction_events(socketio):
             "dmPartnerUserId": "",
             "dmPartnerUserName": "",
             "dmPartnerUserEmail": "",
-            "isThread": IS_THREAD == 1,
+            "isThread": False,
             "threadId": -1,
             "messageId": int(response["comment_id"]),
             "messageUniqueKey": f"{data["project_id"]}-{data["task_id"]}",
@@ -123,7 +125,19 @@ def register_task_comment_reaction_events(socketio):
         logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
         send(activity, to=send_to, callback=acknowledge)
 
-        # Save reaction only when sender != reaction_user
+        # Send a message to the attendees in the project so they can
+        # update their comments in the task.
+        send(
+            {
+                "wsType": "task",
+                "msg": "Task comment updated.",
+                "NOTE": "This should be the same as the common message sync approach.",
+            },
+            to=send_to,
+            callback=acknowledge,
+        )
+
+        # Save the reaction only when `sender != reaction_user`
         if str(data["comment_sender_id"]) != str(connected_user_id):
             activity_to_db = {
                 "team": connected_user_team_id,
