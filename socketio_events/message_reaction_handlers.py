@@ -274,6 +274,7 @@ def register_message_reaction_events(socketio):
             "receiver": updated_message["receiver"],
             "reactions": current_emojis,
             "tsSent": tsNow,
+            "isRead": False,
         }
 
         dm_partner_user_id = dm_partner_user.get("userId", None)

@@ -119,6 +119,7 @@ def register_task_comment_reaction_events(socketio):
             "senderId": data["comment_sender_id"],
             "reactions": [reaction],
             "tsSent": tsNow,
+            "isRead": False,
         }
 
         send_to = f"prj-{data["project_id"]}"

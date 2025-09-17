@@ -513,6 +513,7 @@ def register_thread_message_events(socketio):
                     "reactions": [],
                     "tsSent": ts_created,
                     "mentionedUserIds": mentioned_user_ids,
+                    "isRead": False,
                 }
 
                 send_to = None

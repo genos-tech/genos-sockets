@@ -156,6 +156,7 @@ def register_task_comment_events(socketio):
             "reactions": [],
             "tsSent": response["ts_sent_at"],
             "mentionedUserIds": mentioned_user_ids,
+            "isRead": False,
         }
 
         send_to = f"prj-{data["project_id"]}"
