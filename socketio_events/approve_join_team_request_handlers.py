@@ -18,10 +18,10 @@ def register_approve_join_team_request_events(socketio):
     @socketio.on("approve_join_team_request")
     def handle_approve_join_team_request(data):
         logger.info("============== Approve team request ==============")
-        logger.debug("request.args:")
-        pprint(request.args)
-        logger.debug("data:")
-        pprint(data)
+        # logger.debug("request.args:")
+        # pprint(request.args)
+        # logger.debug("data:")
+        # pprint(data)
 
         connected_user_team_id = request.args.get("teamId")
         connected_user_team_name = request.args.get("teamName")

@@ -21,10 +21,10 @@ def register_message_reaction_events(socketio):
     @socketio.on("message_reaction")
     def handle_reaction(data):
         logger.info("================ Receive Message Reaction ================")
-        logger.debug("request.args:")
-        pprint(request.args)
-        logger.debug("data:")
-        pprint(data)
+        # logger.debug("request.args:")
+        # pprint(request.args)
+        # logger.debug("data:")
+        # pprint(data)
 
         connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")

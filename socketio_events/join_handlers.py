@@ -19,10 +19,10 @@ def register_join_events(socketio):
     @socketio.on("join")
     def handle_join(data):
         logger.info("============== Joining DM/GM ==============")
-        logger.debug("request.args:")
-        pprint(request.args)
-        logger.debug("data:")
-        pprint(data)
+        # logger.debug("request.args:")
+        # pprint(request.args)
+        # logger.debug("data:")
+        # pprint(data)
 
         connected_users_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")

@@ -18,10 +18,10 @@ def register_join_project_request_events(socketio):
     @socketio.on("join_project_request")
     def handle_join_project_request(data):
         logger.info("============== Got join project request ==============")
-        logger.debug("request.args:")
-        pprint(request.args)
-        logger.debug("data:")
-        pprint(data)
+        # logger.debug("request.args:")
+        # pprint(request.args)
+        # logger.debug("data:")
+        # pprint(data)
 
         connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")

@@ -22,10 +22,10 @@ def register_task_comment_reaction_events(socketio):
     @socketio.on("task_comment_reaction")
     def handle_reaction(data):
         logger.info("================ Receive Task Comment Reaction ================")
-        logger.debug("request.args:")
-        pprint(request.args)
-        logger.debug("data:")
-        pprint(data)
+        # logger.debug("request.args:")
+        # pprint(request.args)
+        # logger.debug("data:")
+        # pprint(data)
 
         connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")

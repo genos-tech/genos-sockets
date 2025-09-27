@@ -20,10 +20,10 @@ def register_message_events(socketio):
     @socketio.on("message")
     def handle_message(data):
         logger.info("================ Receive Message ================")
-        logger.debug("request.args:")
-        pprint(request.args)
-        logger.debug("data:")
-        pprint(data)
+        # logger.debug("request.args:")
+        # pprint(request.args)
+        # logger.debug("data:")
+        # pprint(data)
 
         team_id = request.args.get("teamId")
         sender_user_id = request.args.get("userId")

@@ -18,10 +18,10 @@ def register_join_team_request_events(socketio):
     @socketio.on("join_team_request")
     def handle_join_team_request(data):
         logger.info("============== Got join team request ==============")
-        logger.debug("request.args:")
-        pprint(request.args)
-        logger.debug("data:")
-        pprint(data)
+        # logger.debug("request.args:")
+        # pprint(request.args)
+        # logger.debug("data:")
+        # pprint(data)
 
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")

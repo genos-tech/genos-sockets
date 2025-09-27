@@ -20,10 +20,10 @@ def register_thread_message_events(socketio):
     @socketio.on("thread_message")
     def handle_thread_message(data):
         logger.info("================ Receive Thread Message ================")
-        logger.debug("request.args:")
-        pprint(request.args)
-        logger.debug("data:")
-        pprint(data)
+        # logger.debug("request.args:")
+        # pprint(request.args)
+        # logger.debug("data:")
+        # pprint(data)
 
         team_id = request.args.get("teamId")
         connected_user_name = request.args.get("userName")

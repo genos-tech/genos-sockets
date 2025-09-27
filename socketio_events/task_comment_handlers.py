@@ -20,10 +20,10 @@ def register_task_comment_events(socketio):
     @socketio.on("task_comment")
     def handle_task_comment(data):
         logger.info("================ Receive Task Comment ================")
-        logger.debug("request.args:")
-        pprint(request.args)
-        logger.debug("data:")
-        pprint(data)
+        # logger.debug("request.args:")
+        # pprint(request.args)
+        # logger.debug("data:")
+        # pprint(data)
 
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
