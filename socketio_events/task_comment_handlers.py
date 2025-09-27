@@ -180,11 +180,11 @@ def register_task_comment_events(socketio):
             "is_thread": False,
             "thread_id": -1,
             "message_id": int(response["comment_id"]),
-            "message_unique_key": f"{data("project_id")}-{task_id}",
+            "message_unique_key": f"{data["project_id"]}-{task_id}",
             "thread_message_unique_key": None,
             "task": int(task_id),
-            "project": int(data("project_id")),
-            "first_line_content": generate_first_line(data("comment_body")[0]),
+            "project": int(data["project_id"]),
+            "first_line_content": generate_first_line(data["comment_body"][0]),
             "latest_reaction": {
                 "emoji": "",
                 "sender": {
