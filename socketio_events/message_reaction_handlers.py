@@ -319,7 +319,6 @@ def register_message_reaction_events(socketio):
                 "receiver": updated_message["receiver"]["userId"],
                 "reactions": current_emojis,
                 "mentioned_user_ids": [],
-                "is_read": False,
             }
 
             if is_reaction_deleted:

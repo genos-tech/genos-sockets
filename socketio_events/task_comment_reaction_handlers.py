@@ -177,7 +177,6 @@ def register_task_comment_reaction_events(socketio):
                 "receiver": None,
                 "reactions": [reaction],
                 "mentioned_user_ids": [],
-                "is_read": False,
             }
 
             http_request_with_token(

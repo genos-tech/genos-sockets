@@ -524,7 +524,6 @@ def register_message_events(socketio):
                     "receiver": receiver["userId"],
                     "reactions": [],
                     "mentioned_user_ids": mentioned_user_ids,
-                    "is_read": False,
                 }
 
                 http_request_with_token(
