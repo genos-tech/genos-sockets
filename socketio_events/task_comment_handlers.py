@@ -33,7 +33,8 @@ def register_task_comment_events(socketio):
         method_type = data["method_type"]
         task_id = -1
         project_name = data["project_name"]
-        is_me_mentioned = False
+
+        mentioned_user_ids = []
 
         if method_type == methodType.POST.value:
             # Insert a task comment
@@ -59,7 +60,6 @@ def register_task_comment_events(socketio):
                     "comment_id": response["comment_id"],
                 },
             )
-            is_me_mentioned = connected_user_id in mentioned_user_ids
 
             response_data = {
                 "wsType": "task",
@@ -88,7 +88,7 @@ def register_task_comment_events(socketio):
                 },
             )
 
-            deleted_user_ids, newly_added_user_ids = update_task_comment_mentions(
+            deleted_user_ids, mentioned_user_ids = update_task_comment_mentions(
                 access_token=access_token,
                 comment_body=data["comment_body"],
                 queries={
@@ -98,7 +98,6 @@ def register_task_comment_events(socketio):
                     "comment_id": data["comment_id"],
                 },
             )
-            is_me_mentioned = connected_user_id in newly_added_user_ids
 
             response_data = {
                 "wsType": "task",
@@ -112,57 +111,103 @@ def register_task_comment_events(socketio):
                 "isEdited": True,
             }
 
-        if is_me_mentioned:
-            ACTIVITY_TYPE = 3
-        else:
-            ACTIVITY_TYPE = 1
+        # Set to '1', but if the comment includes mentions, the activityId and activityType
+        # will be updated in the react/frontend side by using mentionedUserIds.
+        ACTIVITY_TYPE = 1
         IS_THREAD = 0
         CHAT_TYPE = 4
         activity = {
             "wsType": "activity",
-            "activityId": "{activity_type}-{chat_type}-{chat_id}-{is_thread}-{message_id}".format(
+            "activityId": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
                 activity_type=ACTIVITY_TYPE,
                 chat_type=CHAT_TYPE,
                 chat_id=data["project_id"],
-                is_thread=IS_THREAD,
                 message_id=response["comment_id"],
             ),
             "activityType": ACTIVITY_TYPE,
             "chatType": CHAT_TYPE,
             "chatId": int(data["project_id"]),
             "chatName": project_name,
-            "dmPartnerUser": {
-                "userName": "",
-                "userId": "",
-                "avatarImgPath": "",
-                "tsLastSeen": "",
-                "tsJoined": "",
-                "customStatus": "",
-            },
+            "dmPartnerUserId": "",
+            "dmPartnerUserName": "",
+            "dmPartnerUserEmail": "",
             "isThread": IS_THREAD == 1,
             "threadId": -1,
             "messageId": int(response["comment_id"]),
             "messageUniqueKey": f"{data["project_id"]}-{task_id}",
             "threadMessageUniqueKey": "",
             "taskId": int(task_id) if task_id else None,
-            "project": {
-                "projectId": int(data["project_id"]),
-                "projectName": project_name,
-                "isJoined": True,
-                "systemUserId": None,
-            },
+            "projectId": int(data["project_id"]),
+            "projectName": project_name,
             "firstLineContent": generate_first_line(data["comment_body"][0]),
-            "latestReaction": {"emoji": "", "senderName": "", "tsSent": ""},
-            "sender": {
-                "userName": connected_user_name,
-                "userId": connected_user_id,
-                "avatarImgPath": "",
+            "latestReaction": {
+                "emoji": "",
+                "sender": {
+                    "userName": "",
+                    "userId": "",
+                    "avatarImgPath": "",
+                    "tsLastSeen": "",
+                    "tsJoined": "",
+                    "customStatus": "",
+                },
+                "tsSent": "",
             },
-            "reactions": {"myReactions": [], "allReactions": []},
+            "senderId": connected_user_id,
+            "reactions": [],
             "tsSent": response["ts_sent_at"],
+            "mentionedUserIds": mentioned_user_ids,
+            "isRead": False,
         }
 
         send_to = f"prj-{data["project_id"]}"
         logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
         send(response_data, to=send_to, callback=acknowledge)
         send(activity, to=send_to, callback=acknowledge)
+
+        activity_to_db = {
+            "team": team_id,
+            "activity_id": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
+                activity_type=ACTIVITY_TYPE,
+                chat_type=CHAT_TYPE,
+                chat_id=data["project_id"],
+                message_id=response["comment_id"],
+            ),
+            "activity_type": ACTIVITY_TYPE,
+            "chat_type": CHAT_TYPE,
+            "chat_id": int(data["project_id"]),
+            "chat_name": project_name,
+            "dm_partner_user": None,
+            "is_thread": False,
+            "thread_id": -1,
+            "message_id": int(response["comment_id"]),
+            "message_unique_key": f"{data["project_id"]}-{task_id}",
+            "thread_message_unique_key": None,
+            "task": int(task_id),
+            "project": int(data["project_id"]),
+            "first_line_content": generate_first_line(data["comment_body"][0]),
+            "latest_reaction": {
+                "emoji": "",
+                "sender": {
+                    "userName": "",
+                    "userId": "",
+                    "avatarImgPath": "",
+                    "tsLastSeen": "",
+                    "tsJoined": "",
+                    "customStatus": "",
+                },
+                "tsSent": "",
+            },
+            "latest_reaction_user": None,
+            "sender": connected_user_id,
+            "receiver": None,
+            "reactions": [],
+            "mentioned_user_ids": mentioned_user_ids,
+            "is_read": False,
+        }
+
+        http_request_with_token(
+            access_token=access_token,
+            method=methodType.PUT,
+            url="chat/activity/",
+            data=activity_to_db,
+        )

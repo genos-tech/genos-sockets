@@ -27,6 +27,7 @@ def http_request_with_token(
     queries: dict = {},
     data: dict = {},
     headers: dict = {},
+    print_response: bool = False,
 ):
     """
     Sends an HTTP POST request with an access token for authentication.
@@ -67,8 +68,11 @@ def http_request_with_token(
                 raise f"Unexpected request type: {method}"
 
         response.raise_for_status()
-        logger.debug("Response:")
-        pprint(response.json())
+
+        if print_response:
+            logger.debug("Response:")
+            pprint(response.json())
+
         return response.json()
 
     except requests.exceptions.RequestException as e:

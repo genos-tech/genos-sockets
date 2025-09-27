@@ -62,13 +62,15 @@ def register_join_events(socketio):
 
                         send_to = f"dm-{joining_chat_id}"
 
-                        if response.get("dm_exists", None) == None:
+                        dm_exists = response.get("dm_exists", None)
+
+                        if dm_exists == None:
                             emit(
                                 "param_error",
                                 {"message": "Can't find dm_exists from the response body."},
                             )
                             logger.error(response)
-                        else:
+                        elif bool(dm_exists) == False:
                             # Create a new DM
                             response = http_request_with_token(
                                 access_token=access_token,
@@ -163,8 +165,15 @@ def register_join_events(socketio):
                             )
                             send(content, to=send_to, callback=acknowledge)
 
+                            # Send the content to the dm partner directly.
+                            # If we don't do this, the partner can't get the newly created DM.
+                            send(content, to=dm_partner_user_id, callback=acknowledge)
+
                         logger.info(f"{connected_user_name} has joined the group `{send_to}`")
                         join_room(send_to)
+                else:
+                    # If the target DM already exists, just join.
+                    join_room(f"dm-{joining_chat_id}")
             else:
                 # Join the GM
                 if chat_type == 2:

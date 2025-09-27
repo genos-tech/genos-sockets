@@ -2,10 +2,11 @@ import sys
 
 sys.path.append("..")
 
-from flask_socketio import emit
+from flask_socketio import emit, send
 from flask import request
 from pprint import pprint
 
+from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
@@ -26,8 +27,8 @@ def register_join_team_request_events(socketio):
         connected_user_name = request.args.get("userName")
         connected_user_email = request.args.get("userEmail")
 
-        joining_team_id = data["joiningTeamId"]
-        joining_team_name = data["joiningTeamName"]
+        team_id = data["joiningTeamId"]
+        team_name = data["joiningTeamName"]
 
         access_token = request.headers.get("Authorization")
         if access_token == "":
@@ -47,7 +48,7 @@ def register_join_team_request_events(socketio):
                         {
                             "type": "mention",
                             "props": {
-                                "teamId": joining_team_id,
+                                "teamId": team_id,
                                 "userId": connected_user_id,
                                 "teamName": "N/A",
                                 "userName": connected_user_name,
@@ -61,12 +62,12 @@ def register_join_team_request_events(socketio):
                         },
                         {"text": " wants to join ", "type": "text", "styles": {}},
                         {
-                            "text": joining_team_name,
+                            "text": team_name,
                             "type": "text",
-                            "styles": {"code": True},
+                            "styles": {"bold": True, "textColor": "pink"},
                         },
                         {
-                            "text": ".",
+                            "text": " team.",
                             "type": "text",
                             "styles": {},
                         },
@@ -97,17 +98,77 @@ def register_join_team_request_events(socketio):
                 },
             ]
 
-            http_request_with_token(
+            # For approver (team owner)
+            approver_response = http_request_with_token(
                 access_token=access_token,
                 method=methodType.POST,
                 url="inbox/joinTeamRequest/",
                 data={
-                    "team_id": joining_team_id,
+                    "team_id": team_id,
                     "sender_id": connected_user_id,
                     "item_body": item_body,
+                    "item_optionals": {
+                        "team_name": team_name,
+                    },
                     "item_type": 1,
                 },
             )
-        # Send the request to the team owners in real-time
+            send(approver_response, to=approver_response["receiver"], callback=acknowledge)
+            pprint(approver_response)
+
+            item_body = [
+                {
+                    "type": "paragraph",
+                    "props": {
+                        "textColor": "default",
+                        "textAlignment": "left",
+                        "backgroundColor": "default",
+                    },
+                    "content": [
+                        {
+                            "text": "Sent a request to join the team: ",
+                            "type": "text",
+                            "styles": {},
+                        },
+                        {
+                            "text": team_name,
+                            "type": "text",
+                            "styles": {"bold": True, "textColor": "pink"},
+                        },
+                        {
+                            "text": ".",
+                            "type": "text",
+                            "styles": {},
+                        },
+                    ],
+                    "children": [],
+                },
+                {
+                    "type": "paragraph",
+                    "props": {
+                        "textColor": "default",
+                        "textAlignment": "left",
+                        "backgroundColor": "default",
+                    },
+                    "content": [],
+                    "children": [],
+                },
+            ]
+
+            # To requester
+            requester_response = http_request_with_token(
+                access_token=access_token,
+                method=methodType.POST,
+                url="inbox/",
+                data={
+                    "team_id": team_id,
+                    "sender_id": connected_user_id,
+                    "receiver_id": connected_user_id,
+                    "item_body": item_body,
+                    "item_type": 0,
+                },
+            )
+            send(requester_response, to=connected_user_id, callback=acknowledge)
+            pprint(requester_response)
 
         logger.info("=================================================")
