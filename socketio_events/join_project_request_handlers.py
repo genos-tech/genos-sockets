@@ -61,14 +61,14 @@ def register_join_project_request_events(socketio):
                                 "customStatus": "",
                             },
                         },
-                        {"text": " wants to join ", "type": "text", "styles": {}},
+                        {"text": " wants to join project - ", "type": "text", "styles": {}},
                         {
                             "text": project_name,
                             "type": "text",
                             "styles": {"bold": True, "textColor": "pink"},
                         },
                         {
-                            "text": " project.",
+                            "text": ".",
                             "type": "text",
                             "styles": {},
                         },
@@ -128,7 +128,7 @@ def register_join_project_request_events(socketio):
                     },
                     "content": [
                         {
-                            "text": "Sent a request to join the project: ",
+                            "text": "Has sent a request to join the project: ",
                             "type": "text",
                             "styles": {},
                         },

@@ -126,7 +126,7 @@ def register_join_team_request_events(socketio):
                     },
                     "content": [
                         {
-                            "text": "Sent a request to join the team: ",
+                            "text": "Has sent a request to join the team: ",
                             "type": "text",
                             "styles": {},
                         },

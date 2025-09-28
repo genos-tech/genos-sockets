@@ -24,6 +24,10 @@ from socketio_events.approve_join_team_request_handlers import (
 from socketio_events.approve_join_project_request_handlers import (
     register_approve_join_project_request_events,
 )
+from socketio_events.join_gm_request_handlers import register_join_gm_request_events
+from socketio_events.approve_join_gm_request_handlers import (
+    register_approve_join_gm_request_events,
+)
 
 logger = CustomLogger.setup_logger()
 
@@ -55,6 +59,8 @@ register_task_comment_reaction_events(socketio)
 register_heartbeat_events(socketio)
 register_approve_join_team_request_events(socketio)
 register_approve_join_project_request_events(socketio)
+register_join_gm_request_events(socketio)
+register_approve_join_gm_request_events(socketio)
 
 if __name__ == "__main__":
     socketio.run(app, debug=True, port=8889, host="0.0.0.0")
