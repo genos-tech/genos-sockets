@@ -350,15 +350,16 @@ def register_message_events(socketio):
                     queries={"team_id": team_id, "user_id": sender_user_id},
                 )
 
+                # For DM
                 if chat_type == 1:
-                    chat_group_name = sender_user_name
+                    chat_group_name = dest_cg_name
                     receiver = http_request_with_token(
                         access_token=access_token,
                         method=methodType.GET,
                         url="team/getTeamMemberInfo/",
                         queries={"team_id": team_id, "user_id": dm_partner_user_id},
                     )
-                    dm_partner_user = sender
+                    dm_partner_user = receiver
                 else:
                     chat_group_name = dest_cg_name
                     receiver = {
@@ -469,12 +470,15 @@ def register_message_events(socketio):
                         send_to = f"prj-{dest_cg_id}"
 
                 if send_to:
-                    logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
+                    # logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
                     send(content, to=send_to, callback=acknowledge)
-                    pprint(content)
+                    # pprint(content)
 
-                    send(activity, to=send_to, callback=acknowledge)
-                    pprint(activity)
+                    # Recap: This is not Thread nor Reaction activity.
+                    # Insert the activity to the database only when the message contains mention(s) or a GM message.
+                    if mentioned_user_ids or chat_type == 2:
+                        send(activity, to=send_to, callback=acknowledge)
+                        # pprint(activity)
                 else:
                     logger.info(
                         f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"

@@ -153,6 +153,7 @@ def register_join_events(socketio):
                                 "content": message_body,
                                 "contentText": content_text,
                                 "sender": sender,
+                                "receiver": receiver,
                                 "taskId": None,
                                 "taskStatus": None,
                                 "tsSent": get_jst_now_without_millisec_str(),
@@ -160,9 +161,9 @@ def register_join_events(socketio):
                             }
 
                             join_room(send_to)
-                            logger.info(
-                                f"Broadcasting the following message to everyone in `{send_to}`"
-                            )
+                            # logger.info(
+                            #     f"Broadcasting the following message to everyone in `{send_to}`"
+                            # )
                             send(content, to=send_to, callback=acknowledge)
 
                             # Send the content to the dm partner directly.

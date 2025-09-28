@@ -528,13 +528,13 @@ def register_thread_message_events(socketio):
                         send_to = f"prj-{dest_cg_id}"
 
                 if send_to:
-                    logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
+                    # logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
                     send(content, to=send_to, callback=acknowledge)
-                    pprint(content)
+                    # pprint(content)
 
                     if send_activity == True and activity:
                         send(activity, to=send_to, callback=acknowledge)
-                        pprint(activity)
+                        # pprint(activity)
 
                     # Send an update parent message for num of replies.
                     if method_type == methodType.POST.value:

@@ -351,15 +351,15 @@ def register_message_reaction_events(socketio):
 
         # The updated message must be sent no matter if a reaction is inserted or deleted.
         if send_to:
-            logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
+            # logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
             send(updated_message, to=send_to, callback=acknowledge)
-            pprint(updated_message)
+            # pprint(updated_message)
 
             # Send the activity only when no reaction is deleted and the flag `send_activity` is true.
             # (if the reaction deleted from the message/comment, the activity is no need to be sent.)
             if is_reaction_deleted == False and send_activity == True:
                 send(activity, to=send_to, callback=acknowledge)
-                pprint(activity)
+                # pprint(activity)
         else:
             logger.info(
                 f"Failed to set `send_to` variable due to unexpected `chat_type`: {data.get("chat_type")}"
