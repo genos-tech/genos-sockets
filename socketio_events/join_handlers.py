@@ -30,7 +30,6 @@ def register_join_events(socketio):
 
         joining_chat_id = data["joiningCGId"]
         joining_chat_name = data["joiningCGName"]
-        dm_partner_user_id = data["dmPartnerUserId"]  # use only if id_dm == True
         chat_type = int(data["chatType"])
 
         access_token = request.headers.get("Authorization")
@@ -41,6 +40,8 @@ def register_join_events(socketio):
         else:
             # Join DM
             if chat_type == 1:
+                dm_partner_user_id = data["dmPartnerUserId"]  # use only if id_dm == True
+
                 # if dm doesn't exist, create it.
                 if int(joining_chat_id) == -1:
                     if dm_partner_user_id == "" or dm_partner_user_id == None:
@@ -86,7 +87,9 @@ def register_join_events(socketio):
                             message_body = [
                                 {
                                     "type": "paragraph",
-                                    "content": [{"type": "text", "text": "Joined", "styles": {}}],
+                                    "content": [
+                                        {"type": "text", "text": "Has joined", "styles": {}}
+                                    ],
                                 },
                                 {
                                     "type": "paragraph",
