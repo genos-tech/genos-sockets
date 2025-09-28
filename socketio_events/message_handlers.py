@@ -136,7 +136,7 @@ def register_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": chat_id,
                                 "is_thread_binary": 0,
-                                "thread_id": -1,
+                                "thread_id": 0,
                                 "message_id": message_id,
                             },
                         )
@@ -171,7 +171,7 @@ def register_message_events(socketio):
                                     "chat_type": chat_type,
                                     "chat_id": chat_id,
                                     "is_thread_binary": 0,
-                                    "thread_id": -1,
+                                    "thread_id": 0,
                                     "message_id": message_id,
                                 },
                             )
@@ -212,7 +212,7 @@ def register_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": chat_id,
                                 "is_thread_binary": 0,
-                                "thread_id": -1,
+                                "thread_id": 0,
                                 "message_id": message_id,
                             },
                         )
@@ -247,7 +247,7 @@ def register_message_events(socketio):
                                     "chat_type": chat_type,
                                     "chat_id": chat_id,
                                     "is_thread_binary": 0,
-                                    "thread_id": -1,
+                                    "thread_id": 0,
                                     "message_id": message_id,
                                 },
                             )
@@ -296,7 +296,7 @@ def register_message_events(socketio):
                                 "chat_type": chat_type,
                                 "chat_id": chat_id,
                                 "is_thread_binary": 0,
-                                "thread_id": -1,
+                                "thread_id": 0,
                                 "message_id": message_id,
                             },
                         )
@@ -331,7 +331,7 @@ def register_message_events(socketio):
                                     "chat_type": chat_type,
                                     "chat_id": chat_id,
                                     "is_thread_binary": 0,
-                                    "thread_id": -1,
+                                    "thread_id": 0,
                                     "message_id": message_id,
                                 },
                             )
@@ -416,10 +416,11 @@ def register_message_events(socketio):
 
                 activity = {
                     "wsType": "activity",
-                    "activityId": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
+                    "activityId": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
                         activity_type=ACTIVITY_TYPE,
                         chat_type=chat_type,
                         chat_id=chat_id,
+                        thread_id=0,
                         message_id=message_id,
                     ),
                     "activityType": ACTIVITY_TYPE,
@@ -430,7 +431,7 @@ def register_message_events(socketio):
                     "dmPartnerUserName": dm_partner_user_name,
                     "dmPartnerUserEmail": dm_partner_user_email,
                     "isThread": False,
-                    "threadId": -1,
+                    "threadId": 0,
                     "messageId": int(message_id),
                     "messageUniqueKey": message_unique_key,
                     "threadMessageUniqueKey": "",
@@ -486,52 +487,56 @@ def register_message_events(socketio):
                 else:
                     project = None
 
-                activity_to_db = {
-                    "team": team_id,
-                    "activity_id": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
-                        activity_type=ACTIVITY_TYPE,
-                        chat_type=chat_type,
-                        chat_id=chat_id,
-                        message_id=message_id,
-                    ),
-                    "activity_type": ACTIVITY_TYPE,
-                    "chat_type": chat_type,
-                    "chat_id": int(chat_id),
-                    "chat_name": dest_cg_name,
-                    "dm_partner_user": dm_partner_user_id,
-                    "is_thread": False,
-                    "thread_id": -1,
-                    "message_id": int(message_id),
-                    "message_unique_key": message_unique_key,
-                    "thread_message_unique_key": None,
-                    "task": task_id,
-                    "project": project,
-                    "first_line_content": content_text,
-                    "latest_reaction": {
-                        "emoji": "",
-                        "sender": {
-                            "userName": "",
-                            "userId": "",
-                            "avatarImgPath": "",
-                            "tsLastSeen": "",
-                            "tsJoined": "",
-                            "customStatus": "",
+                # Recap: This is not Thread nor Reaction activity.
+                # Insert the activity to the database only when the message contains mention(s) or a GM message.
+                if mentioned_user_ids or chat_type == 2:
+                    activity_to_db = {
+                        "team": team_id,
+                        "activity_id": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
+                            activity_type=ACTIVITY_TYPE,
+                            chat_type=chat_type,
+                            chat_id=chat_id,
+                            thread_id=0,
+                            message_id=message_id,
+                        ),
+                        "activity_type": ACTIVITY_TYPE,
+                        "chat_type": chat_type,
+                        "chat_id": int(chat_id),
+                        "chat_name": dest_cg_name,
+                        "dm_partner_user": dm_partner_user_id,
+                        "is_thread": False,
+                        "thread_id": 0,
+                        "message_id": int(message_id),
+                        "message_unique_key": message_unique_key,
+                        "thread_message_unique_key": None,
+                        "task": task_id,
+                        "project": project,
+                        "first_line_content": content_text,
+                        "latest_reaction": {
+                            "emoji": "",
+                            "sender": {
+                                "userName": "",
+                                "userId": "",
+                                "avatarImgPath": "",
+                                "tsLastSeen": "",
+                                "tsJoined": "",
+                                "customStatus": "",
+                            },
+                            "tsSent": "",
                         },
-                        "tsSent": "",
-                    },
-                    "latest_reaction_user": None,
-                    "sender": sender["userId"],
-                    "receiver": receiver["userId"],
-                    "reactions": [],
-                    "mentioned_user_ids": mentioned_user_ids,
-                }
+                        "latest_reaction_user": None,
+                        "sender": sender["userId"],
+                        "receiver": receiver["userId"],
+                        "reactions": [],
+                        "mentioned_user_ids": mentioned_user_ids,
+                    }
 
-                http_request_with_token(
-                    access_token=access_token,
-                    method=methodType.PUT,
-                    url="chat/activity/",
-                    data=activity_to_db,
-                )
+                    http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.PUT,
+                        url="chat/activity/",
+                        data=activity_to_db,
+                    )
 
             else:
                 logger.warning("No message broadcasted")

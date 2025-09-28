@@ -202,7 +202,7 @@ def register_message_reaction_events(socketio):
                 }
             )
 
-        thread_id = data.get("thread_id") if is_thread == 1 else -1
+        thread_id = data.get("thread_id") if is_thread == 1 else 0
 
         if int(data.get("chat_type")) == 3:
             message_unique_key = f"{data.get("chat_id")}-{updated_message.get("taskId", -1)}"
@@ -229,10 +229,11 @@ def register_message_reaction_events(socketio):
                 message_id=data.get("message_id"),
             )
         else:
-            activity_id = "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
+            activity_id = "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
                 activity_type=ACTIVITY_TYPE,
                 chat_type=data.get("chat_type"),
                 chat_id=data.get("chat_id"),
+                thread_id=0,
                 message_id=data.get("message_id"),
             )
 

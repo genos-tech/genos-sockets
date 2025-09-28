@@ -118,10 +118,11 @@ def register_task_comment_events(socketio):
         CHAT_TYPE = 4
         activity = {
             "wsType": "activity",
-            "activityId": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
+            "activityId": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
                 activity_type=ACTIVITY_TYPE,
                 chat_type=CHAT_TYPE,
                 chat_id=data["project_id"],
+                thread_id=0,
                 message_id=response["comment_id"],
             ),
             "activityType": ACTIVITY_TYPE,
@@ -132,7 +133,7 @@ def register_task_comment_events(socketio):
             "dmPartnerUserName": "",
             "dmPartnerUserEmail": "",
             "isThread": IS_THREAD == 1,
-            "threadId": -1,
+            "threadId": 0,
             "messageId": int(response["comment_id"]),
             "messageUniqueKey": f"{data["project_id"]}-{task_id}",
             "threadMessageUniqueKey": "",
@@ -166,10 +167,11 @@ def register_task_comment_events(socketio):
 
         activity_to_db = {
             "team": team_id,
-            "activity_id": "{activity_type}-{chat_type}-{chat_id}-{message_id}".format(
+            "activity_id": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
                 activity_type=ACTIVITY_TYPE,
                 chat_type=CHAT_TYPE,
                 chat_id=data["project_id"],
+                thread_id=0,
                 message_id=response["comment_id"],
             ),
             "activity_type": ACTIVITY_TYPE,
@@ -178,7 +180,7 @@ def register_task_comment_events(socketio):
             "chat_name": project_name,
             "dm_partner_user": None,
             "is_thread": False,
-            "thread_id": -1,
+            "thread_id": 0,
             "message_id": int(response["comment_id"]),
             "message_unique_key": f"{data["project_id"]}-{task_id}",
             "thread_message_unique_key": None,
