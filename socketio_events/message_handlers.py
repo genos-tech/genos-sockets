@@ -39,7 +39,7 @@ def register_message_events(socketio):
         task_id = data.get("taskId")
         task_status = data.get("taskStatus")
         system_user_id = data.get("systemUserId")
-
+        is_private = data.get("isPrivate")
         message_id_for_put_method = data.get("messageIdForPut")
 
         if access_token in ["", None]:
@@ -400,6 +400,7 @@ def register_message_events(socketio):
                     "tsUpdated": ts_updated,
                     "isEdited": is_edited,
                     "lastReadMessageId": last_read_message_id,
+                    "isPrivate": is_private,
                 }
 
                 # Set to '1', but if the message includes mentions, the activityId and activityType

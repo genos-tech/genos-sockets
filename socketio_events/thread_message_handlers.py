@@ -49,6 +49,7 @@ def register_thread_message_events(socketio):
         dest_cg_id = int(data.get("destCGId"))
         task_id = data.get("taskId")
         system_user_id = data.get("systemUserId")
+        is_private = data.get("isPrivate")
         send_activity = data.get("sendActivity", True)
 
         message_id_for_put_method = data.get("messageIdForPut")
@@ -450,6 +451,7 @@ def register_thread_message_events(socketio):
                         "tsSent": ts_created,
                         "tsUpdated": ts_updated,
                         "isEdited": is_edited,
+                        "isPrivate": is_private,
                     }
                 else:
                     content = {"chatId": None}

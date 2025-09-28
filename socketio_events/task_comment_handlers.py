@@ -33,7 +33,7 @@ def register_task_comment_events(socketio):
         method_type = data["method_type"]
         task_id = -1
         project_name = data["project_name"]
-
+        is_private = data["is_private"]
         mentioned_user_ids = []
 
         if method_type == methodType.POST.value:
@@ -72,6 +72,7 @@ def register_task_comment_events(socketio):
                 "tsUpdated": response["ts_updated_at"],
                 "senderId": response["sender"],
                 "isEdited": False,
+                "isPrivate": is_private,
             }
 
         elif method_type == methodType.PUT.value:
@@ -109,6 +110,7 @@ def register_task_comment_events(socketio):
                 "tsUpdated": response["ts_updated_at"],
                 "senderId": response["sender"],
                 "isEdited": True,
+                "isPrivate": is_private,
             }
 
         # Set to '1', but if the comment includes mentions, the activityId and activityType
