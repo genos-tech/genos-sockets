@@ -464,6 +464,7 @@ def register_thread_message_events(socketio):
                 dm_partner_user_name = dm_partner_user.get("userName", "")
                 dm_partner_user_email = dm_partner_user.get("userEmail", "")
                 sender_id = sender["userId"]
+                is_system_user = sender["isSystemUser"]
                 activity = {
                     "wsType": "activity",
                     "activityId": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
@@ -534,7 +535,13 @@ def register_thread_message_events(socketio):
                     send(content, to=send_to, callback=acknowledge)
                     # pprint(content)
 
-                    if send_activity == True and activity:
+                    if (
+                        send_activity == True
+                        and activity
+                        and (
+                            is_system_user == False and chat_type != 3
+                        )  # Exclude PM thread message from system user (i.e., PM for a new task comment)
+                    ):
                         send(activity, to=send_to, callback=acknowledge)
                         # pprint(activity)
 
@@ -589,59 +596,61 @@ def register_thread_message_events(socketio):
                 else:
                     project = None
 
-                activity_to_db = {
-                    "team": team_id,
-                    "activity_id": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
-                        activity_type=ACTIVITY_TYPE,
-                        chat_type=chat_type,
-                        chat_id=dest_cg_id,
-                        thread_id=thread_id,
-                        message_id=message_id,
-                    ),
-                    "activity_type": ACTIVITY_TYPE,
-                    "chat_type": chat_type,
-                    "chat_id": int(dest_cg_id),
-                    "chat_name": chat_group_name,
-                    "dm_partner_user": dm_partner_user_id,
-                    "is_thread": True,
-                    "thread_id": int(thread_id),
-                    "message_id": int(message_id),
-                    "message_unique_key": (
-                        f"{dest_cg_id}-{thread_id}"
-                        if chat_type != 3
-                        else f"{dest_cg_id}-{_task_id}"
-                    ),
-                    "thread_message_unique_key": (
-                        f"{dest_cg_id}-{thread_id}-{message_id}"
-                        if chat_type != 3
-                        else f"{dest_cg_id}-{_task_id}-{message_id}"
-                    ),
-                    "task": _task_id,
-                    "project": project,
-                    "first_line_content": content_text,
-                    "latest_reaction": {
-                        "emoji": "",
-                        "sender": {
-                            "userName": "",
-                            "userId": "",
-                            "avatarImgPath": "",
-                            "tsLastSeen": "",
-                            "tsJoined": "",
-                            "customStatus": "",
+                # Exclude PM thread message from system user (i.e., PM for a new task comment)
+                if is_system_user == False and chat_type != 3:
+                    activity_to_db = {
+                        "team": team_id,
+                        "activity_id": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
+                            activity_type=ACTIVITY_TYPE,
+                            chat_type=chat_type,
+                            chat_id=dest_cg_id,
+                            thread_id=thread_id,
+                            message_id=message_id,
+                        ),
+                        "activity_type": ACTIVITY_TYPE,
+                        "chat_type": chat_type,
+                        "chat_id": int(dest_cg_id),
+                        "chat_name": chat_group_name,
+                        "dm_partner_user": dm_partner_user_id,
+                        "is_thread": True,
+                        "thread_id": int(thread_id),
+                        "message_id": int(message_id),
+                        "message_unique_key": (
+                            f"{dest_cg_id}-{thread_id}"
+                            if chat_type != 3
+                            else f"{dest_cg_id}-{_task_id}"
+                        ),
+                        "thread_message_unique_key": (
+                            f"{dest_cg_id}-{thread_id}-{message_id}"
+                            if chat_type != 3
+                            else f"{dest_cg_id}-{_task_id}-{message_id}"
+                        ),
+                        "task": _task_id,
+                        "project": project,
+                        "first_line_content": content_text,
+                        "latest_reaction": {
+                            "emoji": "",
+                            "sender": {
+                                "userName": "",
+                                "userId": "",
+                                "avatarImgPath": "",
+                                "tsLastSeen": "",
+                                "tsJoined": "",
+                                "customStatus": "",
+                            },
+                            "tsSent": "",
                         },
-                        "tsSent": "",
-                    },
-                    "sender": sender["userId"],
-                    "receiver": receiver["userId"],
-                    "reactions": [],
-                    "mentioned_user_ids": mentioned_user_ids,
-                }
+                        "sender": sender["userId"],
+                        "receiver": receiver["userId"],
+                        "reactions": [],
+                        "mentioned_user_ids": mentioned_user_ids,
+                    }
 
-                http_request_with_token(
-                    access_token=access_token,
-                    method=methodType.PUT,
-                    url="chat/activity/",
-                    data=activity_to_db,
-                )
+                    http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.PUT,
+                        url="chat/activity/",
+                        data=activity_to_db,
+                    )
 
         logger.info("=================================================")
