@@ -535,13 +535,7 @@ def register_thread_message_events(socketio):
                     send(content, to=send_to, callback=acknowledge)
                     # pprint(content)
 
-                    if (
-                        send_activity == True
-                        and activity
-                        and (
-                            is_system_user == False and chat_type != 3
-                        )  # Exclude PM thread message from system user (i.e., PM for a new task comment)
-                    ):
+                    if send_activity == True and activity:
                         send(activity, to=send_to, callback=acknowledge)
                         # pprint(activity)
 
@@ -580,9 +574,9 @@ def register_thread_message_events(socketio):
                             "reactions": parent_message["reactions"],
                             "isEdited": True,
                         }
-                        logger.info(
-                            f"Broadcasting the following message to everyone in `{send_to}`"
-                        )
+                        # logger.info(
+                        #     f"Broadcasting the following message to everyone in `{send_to}`"
+                        # )
                         send(updated_message, to=send_to, callback=acknowledge)
                         pprint(updated_message)
                 else:
@@ -597,7 +591,8 @@ def register_thread_message_events(socketio):
                     project = None
 
                 # Exclude PM thread message from system user (i.e., PM for a new task comment)
-                if is_system_user == False and chat_type != 3:
+
+                if send_activity == True:
                     activity_to_db = {
                         "team": team_id,
                         "activity_id": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
