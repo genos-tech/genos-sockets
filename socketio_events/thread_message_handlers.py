@@ -179,6 +179,7 @@ def register_thread_message_events(socketio):
                             method=methodType.GET,
                             url="dm/message/",
                             queries={
+                                "team_id": team_id,
                                 "user_id": connected_user_id,
                                 "dm_id": dest_cg_id,
                                 "message_id": thread_id,
@@ -263,6 +264,7 @@ def register_thread_message_events(socketio):
                             method=methodType.GET,
                             url="gm/message/",
                             queries={
+                                "team_id": team_id,
                                 "user_id": connected_user_id,
                                 "gm_id": dest_cg_id,
                                 "message_id": thread_id,
@@ -351,6 +353,7 @@ def register_thread_message_events(socketio):
                             method=methodType.GET,
                             url="pm/message/",
                             queries={
+                                "team_id": team_id,
                                 "user_id": connected_user_id,
                                 "project_id": dest_cg_id,
                                 "message_id": thread_id,

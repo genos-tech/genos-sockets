@@ -82,6 +82,7 @@ def register_message_reaction_events(socketio):
                     method=methodType.GET,
                     url="dm/message/",
                     queries={
+                        "team_id": data.get("team_id"),
                         "user_id": connected_user_id,
                         "dm_id": data.get("chat_id"),
                         "message_id": data.get("message_id"),
@@ -93,6 +94,7 @@ def register_message_reaction_events(socketio):
                     method=methodType.GET,
                     url="gm/message/",
                     queries={
+                        "team_id": data.get("team_id"),
                         "user_id": connected_user_id,
                         "gm_id": data.get("chat_id"),
                         "message_id": data.get("message_id"),
@@ -104,6 +106,7 @@ def register_message_reaction_events(socketio):
                     method=methodType.GET,
                     url="pm/message/",
                     queries={
+                        "team_id": data.get("team_id"),
                         "user_id": connected_user_id,
                         "project_id": data.get("chat_id"),
                         "message_id": data.get("message_id"),
@@ -118,6 +121,7 @@ def register_message_reaction_events(socketio):
                     method=methodType.GET,
                     url="dm/threadMessage/",
                     queries={
+                        "team_id": data.get("team_id"),
                         "user_id": connected_user_id,
                         "dm_id": data.get("chat_id"),
                         "thread_id": data.get("thread_id"),
@@ -130,6 +134,7 @@ def register_message_reaction_events(socketio):
                     method=methodType.GET,
                     url="gm/threadMessage/",
                     queries={
+                        "team_id": data.get("team_id"),
                         "user_id": connected_user_id,
                         "gm_id": data.get("chat_id"),
                         "thread_id": data.get("thread_id"),
@@ -142,6 +147,7 @@ def register_message_reaction_events(socketio):
                     method=methodType.GET,
                     url="pm/threadMessage/",
                     queries={
+                        "team_id": data.get("team_id"),
                         "user_id": connected_user_id,
                         "project_id": data.get("chat_id"),
                         "thread_id": data.get("thread_id"),
