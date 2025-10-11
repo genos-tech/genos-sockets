@@ -7,7 +7,7 @@ from django_request_handlers.main_handler import methodType, http_request_with_t
 
 class extractMentionedUsers:
     def __init__(self):
-        self.mentioned_user_ids = []
+        self.mentioned_user_ids = set()
 
     @staticmethod
     def _check_user(content):
@@ -21,15 +21,15 @@ class extractMentionedUsers:
         for m in message:
             if isinstance(m, dict):
                 if "content" in m:
-                    self.mentioned_user_ids.extend(self._check_user(m["content"]))
-                if "children" in m:
+                    self.mentioned_user_ids.update(self._check_user(m["content"]))
+                if "children" in m and m["children"]:
                     self.extract(m["children"])
 
 
 def new_mentions(access_token: str, message_body: list, post_data: dict):
     extract_user_handler = extractMentionedUsers()
     extract_user_handler.extract(message_body)
-    mentioned_user_ids = extract_user_handler.mentioned_user_ids
+    mentioned_user_ids = list(extract_user_handler.mentioned_user_ids)
 
     if len(extract_user_handler.mentioned_user_ids) > 0:
         http_request_with_token(
@@ -108,7 +108,7 @@ def update_mentions(access_token: str, message_body: list, queries: dict):
 def new_task_comment_mentions(access_token: str, comment_body: list, post_data: dict):
     extract_user_handler = extractMentionedUsers()
     extract_user_handler.extract(comment_body)
-    mentioned_user_ids = extract_user_handler.mentioned_user_ids
+    mentioned_user_ids = list(extract_user_handler.mentioned_user_ids)
 
     if len(extract_user_handler.mentioned_user_ids) > 0:
         http_request_with_token(

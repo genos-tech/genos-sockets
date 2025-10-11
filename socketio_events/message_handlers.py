@@ -4,7 +4,6 @@ sys.path.append("..")
 
 from flask_socketio import send, emit
 from flask import request
-from pprint import pprint
 
 from utils.common import get_jst_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
