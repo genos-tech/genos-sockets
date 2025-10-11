@@ -146,7 +146,7 @@ def register_task_comment_reaction_events(socketio):
                 "activity_id": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
                     activity_type=ACTIVITY_TYPE,
                     chat_type=CHAT_TYPE,
-                    chat_id=data["task_id"],
+                    chat_id=data["project_id"],
                     thread_id=0,
                     message_id=response["comment_id"],
                 ),
