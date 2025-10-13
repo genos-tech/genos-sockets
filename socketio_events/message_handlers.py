@@ -40,6 +40,7 @@ def register_message_events(socketio):
         system_user_id = data.get("systemUserId")
         is_private = data.get("isPrivate")
         message_id_for_put_method = data.get("messageIdForPut")
+        message_id_for_delete_method = data.get("messageIdForDelete")
 
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
@@ -48,6 +49,31 @@ def register_message_events(socketio):
                 {"message": "Authorization token is missing or invalid"},
                 to=dest_cg_id,
             )
+        elif method_type == methodType.DELETE.value:
+            send_to = None
+            match chat_type:
+                case 1:
+                    send_to = f"dm-{dest_cg_id}"
+                case 2:
+                    send_to = f"gm-{dest_cg_id}"
+                case 3:
+                    send_to = f"prj-{dest_cg_id}"
+                case 4:
+                    send_to = f"prj-{dest_cg_id}"
+
+            if send_to:
+                send(
+                    {
+                        "wsType": "chat",
+                        "isThread": False,
+                        "isDeleted": True,
+                        "chatType": chat_type,
+                        "chatId": dest_cg_id,
+                        "messageId": message_id_for_delete_method,
+                    },
+                    to=send_to,
+                    callback=acknowledge,
+                )
         elif chat_type == 1 and (dm_partner_user_id == None or dm_partner_user_id == ""):
             logger.error(
                 f"dm_partner_user_id is required to send dm message: {dm_partner_user_id}"
