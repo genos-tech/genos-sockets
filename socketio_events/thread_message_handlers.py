@@ -53,6 +53,7 @@ def register_thread_message_events(socketio):
         send_activity = data.get("sendActivity", True)
 
         message_id_for_put_method = data.get("messageIdForPut")
+        message_id_for_delete_method = data.get("messageIdForDelete")
 
         activity = None
 
@@ -63,6 +64,115 @@ def register_thread_message_events(socketio):
                 {"message": "Authorization token is missing or invalid"},
                 to=dest_cg_id,
             )
+        elif method_type == methodType.DELETE.value:
+            send_to = None
+            match chat_type:
+                case 1:
+                    send_to = f"dm-{dest_cg_id}"
+                    parent_message = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="dm/message/",
+                        queries={
+                            "team_id": team_id,
+                            "user_id": connected_user_id,
+                            "dm_id": dest_cg_id,
+                            "message_id": thread_id,
+                        },
+                    )
+                case 2:
+                    send_to = f"gm-{dest_cg_id}"
+                    parent_message = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="gm/message/",
+                        queries={
+                            "team_id": team_id,
+                            "user_id": connected_user_id,
+                            "dm_id": dest_cg_id,
+                            "message_id": thread_id,
+                        },
+                    )
+                case 3:
+                    send_to = f"prj-{dest_cg_id}"
+                    parent_message = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="pm/message/",
+                        queries={
+                            "team_id": team_id,
+                            "user_id": connected_user_id,
+                            "project_id": dest_cg_id,
+                            "message_id": thread_id,
+                        },
+                    )
+                case 4:
+                    send_to = f"prj-{dest_cg_id}"
+                    parent_message = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="pm/message/",
+                        queries={
+                            "team_id": team_id,
+                            "user_id": connected_user_id,
+                            "project_id": dest_cg_id,
+                            "message_id": thread_id,
+                        },
+                    )
+
+            updated_parent_message = {
+                "wsType": "chat",
+                "isReactionUpdated": False,
+                "chatType": chat_type,
+                "chatId": parent_message["chatId"],
+                "systemUserId": system_user_id,
+                "messageId": parent_message["messageId"],
+                "chatName": dest_cg_name,
+                "dmPartnerUser": parent_message.get(
+                    "receiver",
+                    {
+                        "userName": "",
+                        "userId": "",
+                        "avatarImgPath": "",
+                        "tsLastSeen": "",
+                        "tsJoined": "",
+                        "customStatus": "",
+                    },
+                ),
+                "isThread": False,
+                "content": parent_message["content"],
+                "contentText": generate_first_line(parent_message["content"][0]),
+                "receiver": parent_message["receiver"],
+                "sender": parent_message["sender"],
+                "tsSent": parent_message["tsSent"],
+                "tsUpdated": parent_message["tsUpdated"],
+                "numReplies": parent_message["numReplies"],
+                "taskId": parent_message["taskId"],
+                "taskStatus": parent_message["taskStatus"],
+                "project": parent_message["project"],
+                "reactions": parent_message["reactions"],
+                "isEdited": True,
+            }
+
+            if send_to:
+                # Send a message to delete the thread message.
+                send(
+                    {
+                        "wsType": "chat",
+                        "isThread": True,
+                        "isDeleted": True,
+                        "chatType": chat_type,
+                        "chatId": dest_cg_id,
+                        "threadId": thread_id,
+                        "messageId": message_id_for_delete_method,
+                    },
+                    to=send_to,
+                    callback=acknowledge,
+                )
+
+                # Send an update parent message for num of replies.
+                send(updated_parent_message, to=send_to, callback=acknowledge)
+
         elif chat_type == 1 and (dm_partner_user_id == None or dm_partner_user_id == ""):
             logger.error(
                 f"dm_partner_user_id is required to send dm message: {dm_partner_user_id}"
