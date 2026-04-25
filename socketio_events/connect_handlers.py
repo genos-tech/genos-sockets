@@ -18,7 +18,7 @@ def register_connect_events(socketio):
     def handle_connect():
         logger.info("============== New WS Connection ==============")
         # logger.debug("request.args:", request.args)
-        
+
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
@@ -84,6 +84,17 @@ def register_connect_events(socketio):
                         )
                         logger.error(error_msg)
                         emit("param_error", {"message": error_msg})
+
+                # Extract all MDM ids that the connected user joins
+                response = http_request_with_token(
+                    access_token=access_token,
+                    method=methodType.GET,
+                    url="mdm/ids/",
+                    queries={"attendee_id": connected_user_id},
+                )
+                for mdm_id in response["mdm_ids"]:
+                    logger.debug(f"`{connected_user_name}` joins to `mdm-{mdm_id}`")
+                    join_room(f"mdm-{mdm_id}")
 
             except Exception as e:
                 logger.error(traceback.format_exc())

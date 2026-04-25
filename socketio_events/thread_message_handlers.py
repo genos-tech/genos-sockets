@@ -107,15 +107,15 @@ def register_thread_message_events(socketio):
                         },
                     )
                 case 4:
-                    send_to = f"prj-{dest_cg_id}"
+                    send_to = f"mdm-{dest_cg_id}"
                     parent_message = http_request_with_token(
                         access_token=access_token,
                         method=methodType.GET,
-                        url="pm/message/",
+                        url="mdm/message/",
                         queries={
                             "team_id": team_id,
                             "user_id": connected_user_id,
-                            "project_id": dest_cg_id,
+                            "mdm_id": dest_cg_id,
                             "message_id": thread_id,
                         },
                     )
@@ -226,8 +226,7 @@ def register_thread_message_events(socketio):
                         queries={"gm_id": dest_cg_id, "thread_id": thread_id},
                     )
                     res = response["gm_thread_exists"]
-                elif chat_type in [3, 4]:
-                    # Check PM thread existence
+                elif chat_type == 3:
                     response = http_request_with_token(
                         access_token=access_token,
                         method=methodType.GET,
@@ -235,6 +234,14 @@ def register_thread_message_events(socketio):
                         queries={"project_id": dest_cg_id, "thread_id": thread_id},
                     )
                     res = response["pm_thread_exists"]
+                elif chat_type == 4:
+                    response = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.GET,
+                        url="mdm/checkThreadExistence/",
+                        queries={"mdm_id": dest_cg_id, "thread_id": thread_id},
+                    )
+                    res = response["mdm_thread_exists"]
 
                 # If a thead exists already, do nothing.
                 if res:
@@ -415,7 +422,7 @@ def register_thread_message_events(socketio):
                             },
                         )
 
-                elif chat_type in [3, 4]:
+                elif chat_type == 3:
                     if system_user_id:
                         sender_user_id = system_user_id
 
@@ -483,6 +490,89 @@ def register_thread_message_events(socketio):
                             access_token=access_token,
                             method=methodType.PUT,
                             url="pm/threadMessage/",
+                            data=data,
+                        )
+
+                        ts_created = response["ts_sent_at"]
+                        ts_updated = response["ts_updated_at"]
+                        message_id = int(response["thread_message_id"])
+                        is_edited = True
+
+                        deleted_user_ids, mentioned_user_ids = update_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            queries={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "thread_id": thread_id,
+                                "message_id": message_id,
+                            },
+                        )
+
+                elif chat_type == 4:
+                    if method_type == methodType.POST.value:
+                        data = {
+                            "mdm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "parent_message_id": thread_id,
+                            "sender_id": sender_user_id,
+                            "message_body": thread_message_body,
+                        }
+
+                        if is_init:
+                            data["ts_sent"] = root_message_ts_sent
+
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.POST,
+                            url="mdm/threadMessage/",
+                            data=data,
+                        )
+
+                        ts_created = response["ts_sent_at"]
+                        ts_updated = response["ts_updated_at"]
+                        message_id = int(response["thread_message_id"])
+                        thread_id = int(response["thread_id"])
+
+                        mentioned_user_ids = new_mentions(
+                            access_token=access_token,
+                            message_body=thread_message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": dest_cg_id,
+                                "is_thread_binary": 1,
+                                "thread_id": thread_id,
+                                "message_id": message_id,
+                            },
+                        )
+
+                        parent_message = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.GET,
+                            url="mdm/message/",
+                            queries={
+                                "team_id": team_id,
+                                "user_id": connected_user_id,
+                                "mdm_id": dest_cg_id,
+                                "message_id": thread_id,
+                            },
+                        )
+
+                    elif method_type == methodType.PUT.value:
+                        data = {
+                            "mdm_id": dest_cg_id,
+                            "thread_id": thread_id,
+                            "message_id": message_id_for_put_method,
+                            "message_body": thread_message_body,
+                        }
+
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.PUT,
+                            url="mdm/threadMessage/",
                             data=data,
                         )
 
@@ -641,7 +731,7 @@ def register_thread_message_events(socketio):
                     case 3:
                         send_to = f"prj-{dest_cg_id}"
                     case 4:
-                        send_to = f"prj-{dest_cg_id}"
+                        send_to = f"mdm-{dest_cg_id}"
 
                 if send_to:
                     # logger.info(f"Broadcasting the following message to everyone in `{send_to}`")

@@ -207,6 +207,13 @@ def register_join_events(socketio):
                     join_to = f"prj-{joining_chat_id}"
                     logger.info(f"{connected_user_name} has joined the group `{join_to}`")
                     join_room(join_to)
+
+                # Join the MDM (Multi-user DM)
+                elif chat_type == 4:
+                    join_to = f"mdm-{joining_chat_id}"
+                    logger.info(f"{connected_user_name} has joined the MDM `{join_to}`")
+                    join_room(join_to)
+
                 else:
                     logger.error(f"Unexpected chatType: {chat_type}")
 

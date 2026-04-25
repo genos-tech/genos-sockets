@@ -59,7 +59,7 @@ def register_message_events(socketio):
                 case 3:
                     send_to = f"prj-{dest_cg_id}"
                 case 4:
-                    send_to = f"prj-{dest_cg_id}"
+                    send_to = f"mdm-{dest_cg_id}"
 
             if send_to:
                 send(
@@ -280,7 +280,7 @@ def register_message_events(socketio):
                         else:
                             logger.error("messageIdForPut is required.")
 
-                elif chat_type in [3, 4]:
+                elif chat_type == 3:
                     # If `system_user_id` is passed from frontend, a message is coming from system.
                     # Not from actual users.
                     if system_user_id:
@@ -363,6 +363,76 @@ def register_message_events(socketio):
 
                         else:
                             logger.error("Either task_id or messageIdForPut is required at least.")
+
+                elif chat_type == 4:
+                    chat_id = dest_cg_id
+
+                    if method_type == methodType.POST.value:
+                        response = http_request_with_token(
+                            access_token=access_token,
+                            method=methodType.POST,
+                            url="mdm/message/",
+                            data={
+                                "mdm_id": dest_cg_id,
+                                "sender_id": sender_user_id,
+                                "message_body": message_body,
+                            },
+                        )
+
+                        ts_created = response["ts_sent_at"]
+                        ts_updated = response["ts_updated_at"]
+                        message_id = int(response["message_id"])
+                        last_read_message_id = int(response.get("last_read_message_id", -1))
+                        chat_id = dest_cg_id
+
+                        mentioned_user_ids = new_mentions(
+                            access_token=access_token,
+                            message_body=message_body,
+                            post_data={
+                                "team_id": team_id,
+                                "chat_type": chat_type,
+                                "chat_id": chat_id,
+                                "is_thread_binary": 0,
+                                "thread_id": 0,
+                                "message_id": message_id,
+                            },
+                        )
+
+                    elif method_type == methodType.PUT.value:
+                        if message_id_for_put_method:
+                            response = http_request_with_token(
+                                access_token=access_token,
+                                method=methodType.PUT,
+                                url="mdm/message/",
+                                data={
+                                    "mdm_id": dest_cg_id,
+                                    "message_id": message_id_for_put_method,
+                                    "message_body": message_body,
+                                },
+                            )
+
+                            ts_created = response["ts_sent_at"]
+                            ts_updated = response["ts_updated_at"]
+                            message_id = int(response["message_id"])
+                            last_read_message_id = int(response.get("last_read_message_id", -1))
+                            chat_id = dest_cg_id
+                            is_edited = True
+
+                            deleted_user_ids, mentioned_user_ids = update_mentions(
+                                access_token=access_token,
+                                message_body=message_body,
+                                queries={
+                                    "team_id": team_id,
+                                    "chat_type": chat_type,
+                                    "chat_id": chat_id,
+                                    "is_thread_binary": 0,
+                                    "thread_id": 0,
+                                    "message_id": message_id,
+                                },
+                            )
+
+                        else:
+                            logger.error("messageIdForPut is required.")
 
             if message_id not in [None, -1]:
                 content_text = generate_first_line(message_body[0])
@@ -493,7 +563,7 @@ def register_message_events(socketio):
                     case 3:
                         send_to = f"prj-{dest_cg_id}"
                     case 4:
-                        send_to = f"prj-{dest_cg_id}"
+                        send_to = f"mdm-{dest_cg_id}"
 
                 if send_to:
                     # logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
@@ -513,7 +583,7 @@ def register_message_events(socketio):
                 dm_partner_user_id = dm_partner_user.get("userId", None)
                 task_id = int(task_id) if task_id else None
                 if task_id:
-                    project = dest_cg_id if chat_type in [3, 4] else None
+                    project = dest_cg_id if chat_type == 3 else None
                 else:
                     project = None
 
