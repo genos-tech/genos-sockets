@@ -33,7 +33,7 @@ def register_join_events(socketio):
         chat_type = int(data["chatType"])
 
         access_token = request.headers.get("Authorization")
-        if access_token == "":
+        if access_token in ["", None]:
             error_msg = "Authorization token is missing or invalid"
             emit("auth_error", {"message": error_msg})
             logger.error(error_msg)
@@ -61,8 +61,6 @@ def register_join_events(socketio):
                             },
                         )
 
-                        send_to = f"dm-{joining_chat_id}"
-
                         dm_exists = response.get("dm_exists", None)
 
                         if dm_exists == None:
@@ -84,6 +82,7 @@ def register_join_events(socketio):
                                 },
                             )
                             joining_chat_id = response["dm_id"]
+                            send_to = f"dm-{joining_chat_id}"
                             message_body = [
                                 {
                                     "type": "paragraph",
@@ -173,6 +172,7 @@ def register_join_events(socketio):
                             # If we don't do this, the partner can't get the newly created DM.
                             send(content, to=dm_partner_user_id, callback=acknowledge)
 
+                        send_to = f"dm-{joining_chat_id}"
                         logger.info(f"{connected_user_name} has joined the group `{send_to}`")
                         join_room(send_to)
                 else:
@@ -208,6 +208,6 @@ def register_join_events(socketio):
                     logger.info(f"{connected_user_name} has joined the group `{join_to}`")
                     join_room(join_to)
                 else:
-                    logger.error("Unexpected chatType:", chat_type)
+                    logger.error(f"Unexpected chatType: {chat_type}")
 
         logger.info("=================================================")

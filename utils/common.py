@@ -9,7 +9,7 @@ def get_utc_now_millisec_str():
 
 def get_jst_now_millisec_str():
     jst = pytz.timezone("Asia/Tokyo")
-    return datetime.now(jst).strftime("%Y-%m-%d %H:%M:%S.%s")
+    return datetime.now(jst).strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
 def get_jst_now_without_millisec_str():
@@ -41,8 +41,8 @@ def generate_chat_group_email(chat_group_name):
     return f"{chat_group_name}-{_randomname(10)}@weikiy.tech"
 
 
-def clean_string(string):
-    return string.replace("'", "''")
+def clean_string(text):
+    return text.replace("'", "''")
 
 
 def generate_first_line(first_line):

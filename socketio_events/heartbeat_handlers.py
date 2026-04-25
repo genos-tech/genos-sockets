@@ -45,4 +45,4 @@ def register_heartbeat_events(socketio):
                         callback=acknowledge,
                     )
 
-            logger.info("=================================================")
+        logger.info("=================================================")

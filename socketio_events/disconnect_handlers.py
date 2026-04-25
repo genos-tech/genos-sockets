@@ -12,7 +12,7 @@ logger = CustomLogger.setup_logger()
 
 def register_disconnect_events(socketio):
     @socketio.on("disconnect")
-    def handle_disconnect(auth):
+    def handle_disconnect():
         logger.info("============== WS Disconnected ==============")
-        logger.debug("request.args:", request.args)
+        logger.debug(f"request.args: {request.args}")
         logger.info("=================================================")

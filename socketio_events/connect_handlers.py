@@ -24,7 +24,7 @@ def register_connect_events(socketio):
         connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
-        if access_token == "":
+        if access_token in ["", None]:
             emit(
                 "auth_error",
                 {"message": "Authorization token is missing or invalid"},

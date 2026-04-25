@@ -29,7 +29,7 @@ def register_approve_join_gm_request_events(socketio):
         item_id = data["item_id"]
 
         access_token = request.headers.get("Authorization")
-        if access_token == "":
+        if access_token in ["", None]:
             error_msg = "Authorization token is missing or invalid"
             emit("auth_error", {"message": error_msg})
             logger.error(error_msg)

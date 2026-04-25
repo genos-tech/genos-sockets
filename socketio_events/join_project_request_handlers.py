@@ -32,7 +32,7 @@ def register_join_project_request_events(socketio):
         project_name = data["joiningProjectName"]
 
         access_token = request.headers.get("Authorization")
-        if access_token == "":
+        if access_token in ["", None]:
             error_msg = "Authorization token is missing or invalid"
             emit("auth_error", {"message": error_msg})
             logger.error(error_msg)
@@ -54,7 +54,6 @@ def register_join_project_request_events(socketio):
                                 "teamName": "N/A",
                                 "userName": connected_user_name,
                                 "userEmail": connected_user_email,
-                                "customStatus": "N/A",
                                 "avatarImgPath": "",
                                 "tsLastSeen": "",
                                 "tsJoined": "",

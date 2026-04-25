@@ -17,16 +17,16 @@ class methodType(Enum):
 
 def _sanitize_url(url):
     _url = url[1:] if url[0] == "/" else url
-    return _url if _url[-1] == "/" else url + "/"
+    return _url if _url[-1] == "/" else _url + "/"
 
 
 def http_request_with_token(
     access_token: str,
     method: methodType,
     url: str,
-    queries: dict = {},
-    data: dict = {},
-    headers: dict = {},
+    queries: dict = None,
+    data: dict = None,
+    headers: dict = None,
     print_response: bool = False,
 ):
     """
@@ -38,6 +38,13 @@ def http_request_with_token(
     :param headers: Optional additional headers.
     :return: Response object.
     """
+
+    if queries is None:
+        queries = {}
+    if data is None:
+        data = {}
+    if headers is None:
+        headers = {}
 
     # Add Authorization header
     headers["Authorization"] = f"Bearer {access_token}"
@@ -65,7 +72,7 @@ def http_request_with_token(
             case methodType.DELETE:
                 response = requests.delete(sanitized_url, json=data, headers=headers)
             case _:
-                raise f"Unexpected request type: {method}"
+                raise ValueError(f"Unexpected request type: {method}")
 
         response.raise_for_status()
 
