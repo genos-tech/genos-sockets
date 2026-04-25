@@ -79,7 +79,7 @@ def register_message_events(socketio):
                 f"dm_partner_user_id is required to send dm message: {dm_partner_user_id}"
             )
             emit(
-                "params_error",
+                "param_error",
                 {"message": "dm_partner_user_id is required to send dm message"},
                 to=dest_cg_id,
             )

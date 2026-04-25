@@ -89,7 +89,7 @@ def register_thread_message_events(socketio):
                         queries={
                             "team_id": team_id,
                             "user_id": connected_user_id,
-                            "dm_id": dest_cg_id,
+                            "gm_id": dest_cg_id,
                             "message_id": thread_id,
                         },
                     )
@@ -178,7 +178,7 @@ def register_thread_message_events(socketio):
                 f"dm_partner_user_id is required to send dm message: {dm_partner_user_id}"
             )
             emit(
-                "params_error",
+                "param_error",
                 {"message": "dm_partner_user_id is required to send dm message"},
                 to=dest_cg_id,
             )
@@ -189,7 +189,7 @@ def register_thread_message_events(socketio):
             """
             logger.error("Unexpected dest_cg_id: -1")
             emit(
-                "params_error",
+                "param_error",
                 {"message": "Unexpected dest_cg_id: -1"},
                 to=dest_cg_id,
             )
