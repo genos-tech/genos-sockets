@@ -519,6 +519,7 @@ def register_thread_message_events(socketio):
                             "parent_message_id": thread_id,
                             "sender_id": sender_user_id,
                             "message_body": thread_message_body,
+                            "task": int(task_id) if task_id else None,
                         }
 
                         if is_init:
