@@ -566,15 +566,25 @@ def register_message_events(socketio):
                         send_to = f"mdm-{dest_cg_id}"
 
                 if send_to:
-                    # logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
                     send(content, to=send_to, callback=acknowledge)
-                    # pprint(content)
 
-                    # Recap: This is not Thread nor Reaction activity.
-                    # Insert the activity to the database only when the message contains mention(s) or a GM message.
+                    if chat_type == 4:
+                        try:
+                            mdm_members = http_request_with_token(
+                                access_token=access_token,
+                                method=methodType.GET,
+                                url="mdm/members/",
+                                queries={"mdm_id": dest_cg_id},
+                            )
+                            for member in mdm_members.get("members", []):
+                                member_id = member.get("attendee_id") or member.get("attendee")
+                                if member_id and str(member_id) != str(sender_user_id):
+                                    send(content, to=str(member_id), callback=acknowledge)
+                        except Exception as e:
+                            logger.error(f"Failed to send MDM message to members: {e}")
+
                     if mentioned_user_ids or chat_type == 2:
                         send(activity, to=send_to, callback=acknowledge)
-                        # pprint(activity)
                 else:
                     logger.info(
                         f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
