@@ -218,3 +218,74 @@ def register_join_events(socketio):
                     logger.error(f"Unexpected chatType: {chat_type}")
 
         logger.info("=================================================")
+
+    @socketio.on("mdm_member_joined")
+    def handle_mdm_member_joined(data):
+        logger.info("============== MDM Member Joined ==============")
+        access_token = request.headers.get("Authorization")
+        if access_token in ["", None]:
+            emit("auth_error", {"message": "Authorization token is missing or invalid"})
+            return
+
+        mdm_id = data.get("mdmId")
+        join_message = data.get("joinMessage")
+        if not mdm_id or not join_message:
+            logger.error("mdm_member_joined: missing mdmId or joinMessage")
+            return
+
+        content = {
+            "wsType": "chat",
+            "isReactionUpdated": False,
+            "chatId": int(mdm_id),
+            "messageId": int(join_message.get("messageId", 0)),
+            "chatName": join_message.get("chatName", ""),
+            "chatType": 4,
+            "dmPartnerUser": {
+                "userName": "",
+                "userId": "",
+                "avatarImgPath": "",
+                "tsLastSeen": "",
+                "tsJoined": "",
+                "customStatus": "",
+            },
+            "isThread": False,
+            "content": join_message.get("content", []),
+            "contentText": join_message.get("contentText", "Has joined"),
+            "sender": join_message.get("sender", {}),
+            "receiver": {
+                "userName": "",
+                "userId": "",
+                "avatarImgPath": "",
+                "tsLastSeen": "",
+                "tsJoined": "",
+                "customStatus": "",
+            },
+            "reactions": [],
+            "taskId": None,
+            "taskStatus": None,
+            "tsSent": join_message.get("tsSent", ""),
+            "tsUpdated": join_message.get("tsUpdated", ""),
+            "isEdited": False,
+            "lastReadMessageId": -1,
+            "isPrivate": False,
+        }
+
+        send_to = f"mdm-{mdm_id}"
+        send(content, to=send_to, callback=acknowledge)
+
+        try:
+            mdm_members = http_request_with_token(
+                access_token=access_token,
+                method=methodType.GET,
+                url="mdm/members/",
+                queries={"mdm_id": mdm_id},
+            )
+            sender_id = join_message.get("sender", {}).get("userId", "")
+            for member in mdm_members.get("members", []):
+                member_id = member.get("attendee_id") or member.get("attendee")
+                if member_id and str(member_id) != str(sender_id):
+                    send(content, to=str(member_id), callback=acknowledge)
+        except Exception as e:
+            logger.error(f"Failed to broadcast MDM join message: {e}")
+
+        logger.info("=================================================")
