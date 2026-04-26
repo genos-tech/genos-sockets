@@ -408,6 +408,7 @@ def register_message_events(socketio):
                                     "mdm_id": dest_cg_id,
                                     "message_id": message_id_for_put_method,
                                     "message_body": message_body,
+                                    "task_id": task_id,
                                 },
                             )
 
