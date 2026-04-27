@@ -122,6 +122,7 @@ def register_approve_join_team_request_events(socketio):
                     "team_id": connected_user_team_id,
                     "item_id": item_id,
                     "is_read": True,
+                    "request_status": "approved",
                 },
             )
 
@@ -133,6 +134,9 @@ def register_approve_join_team_request_events(socketio):
                     "itemBody": request_handled_msg_response["item_body"],
                     "itemType": request_handled_msg_response["item_type"],
                     "isRead": request_handled_msg_response["is_read"],
+                    "requestStatus": request_handled_msg_response.get(
+                        "request_status", "approved"
+                    ),
                     "tsSent": request_handled_msg_response["ts_created_at"],
                 },
                 "receiver": connected_user_id,

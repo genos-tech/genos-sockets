@@ -100,7 +100,7 @@ def register_message_reaction_events(socketio):
                         "message_id": data.get("message_id"),
                     },
                 )
-            elif int(data.get("chat_type")) in [3, 4]:
+            elif int(data.get("chat_type")) == 3:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
@@ -109,6 +109,18 @@ def register_message_reaction_events(socketio):
                         "team_id": data.get("team_id"),
                         "user_id": connected_user_id,
                         "project_id": data.get("chat_id"),
+                        "message_id": data.get("message_id"),
+                    },
+                )
+            elif int(data.get("chat_type")) == 4:
+                updated_message = http_request_with_token(
+                    access_token=access_token,
+                    method=methodType.GET,
+                    url="mdm/message/",
+                    queries={
+                        "team_id": data.get("team_id"),
+                        "user_id": connected_user_id,
+                        "mdm_id": data.get("chat_id"),
                         "message_id": data.get("message_id"),
                     },
                 )
@@ -141,7 +153,7 @@ def register_message_reaction_events(socketio):
                         "message_id": data.get("message_id"),
                     },
                 )
-            elif int(data.get("chat_type")) in [3, 4]:
+            elif int(data.get("chat_type")) == 3:
                 updated_message = http_request_with_token(
                     access_token=access_token,
                     method=methodType.GET,
@@ -150,6 +162,19 @@ def register_message_reaction_events(socketio):
                         "team_id": data.get("team_id"),
                         "user_id": connected_user_id,
                         "project_id": data.get("chat_id"),
+                        "thread_id": data.get("thread_id"),
+                        "message_id": data.get("message_id"),
+                    },
+                )
+            elif int(data.get("chat_type")) == 4:
+                updated_message = http_request_with_token(
+                    access_token=access_token,
+                    method=methodType.GET,
+                    url="mdm/threadMessage/",
+                    queries={
+                        "team_id": data.get("team_id"),
+                        "user_id": connected_user_id,
+                        "mdm_id": data.get("chat_id"),
                         "thread_id": data.get("thread_id"),
                         "message_id": data.get("message_id"),
                     },
@@ -353,7 +378,7 @@ def register_message_reaction_events(socketio):
             case 3:
                 send_to = f"prj-{data.get("chat_id")}"
             case 4:
-                send_to = f"prj-{data.get("chat_id")}"
+                send_to = f"mdm-{data.get("chat_id")}"
 
         # The updated message must be sent no matter if a reaction is inserted or deleted.
         if send_to:
