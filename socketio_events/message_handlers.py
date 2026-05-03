@@ -455,7 +455,7 @@ def register_message_events(socketio):
                         url="team/getTeamMemberInfo/",
                         queries={"team_id": team_id, "user_id": dm_partner_user_id},
                     )
-                    dm_partner_user = receiver
+                    dm_partner_user = sender
                 else:
                     chat_group_name = dest_cg_name
                     receiver = {
