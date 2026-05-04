@@ -38,7 +38,11 @@ app.config.from_object(Config)
 
 socketio = SocketIO(app, cors_allowed_origins=Config.CORS_ORIGINS, manage_session=True)
 jwt = JWTManager(app)
-CORS(app, responses={r"/*": {"origins": "*"}}, supports_credentials=True)
+CORS(
+    app,
+    resources={r"/*": {"origins": Config.CORS_ORIGINS}},
+    supports_credentials=True,
+)
 
 
 @app.before_request
