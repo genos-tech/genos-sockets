@@ -147,6 +147,13 @@ def register_thread_message_events(socketio):
                 "tsSent": parent_message["tsSent"],
                 "tsUpdated": parent_message["tsUpdated"],
                 "numReplies": parent_message["numReplies"],
+                # Carry the task-comment count through so the PM bubble's
+                # under-bar chip survives this broadcast. Without it the
+                # frontend's IDB write (keyed by `${chatId}-${taskId}`)
+                # clobbers the chip back to undefined and it disappears.
+                # Non-PM endpoints don't return this field, so default to
+                # 0 — harmless because non-PM bubbles never read it.
+                "taskCommentCount": parent_message.get("taskCommentCount", 0),
                 "taskId": parent_message["taskId"],
                 "taskStatus": parent_message["taskStatus"],
                 "project": parent_message["project"],
@@ -203,6 +210,11 @@ def register_thread_message_events(socketio):
             ts_updated = get_jst_now_millisec_str()
 
             mentioned_user_ids = []
+
+            # Predeclared so PUT branches (which don't fetch a parent)
+            # can still safely reference it when building broadcasts —
+            # mainly for the PM `taskCommentCount` carry-through.
+            parent_message = None
 
             if is_init:
                 ts_created = root_message_ts_sent
@@ -652,6 +664,15 @@ def register_thread_message_events(socketio):
                         "receiver": receiver,
                         "taskId": int(task_id) if task_id else None,
                         "taskStatus": None,
+                        # PM bubbles share an IDB key with the parent for
+                        # the same task, so this new auto-bubble would
+                        # clobber the chip's count without this field.
+                        # `parent_message` is only populated on POST, so
+                        # fall back to 0 on PUT/edit (the count didn't
+                        # change there anyway).
+                        "taskCommentCount": (
+                            parent_message.get("taskCommentCount", 0) if parent_message else 0
+                        ),
                         "tsSent": ts_created,
                         "tsUpdated": ts_updated,
                         "isEdited": is_edited,
@@ -772,6 +793,11 @@ def register_thread_message_events(socketio):
                             "tsSent": parent_message["tsSent"],
                             "tsUpdated": parent_message["tsUpdated"],
                             "numReplies": parent_message["numReplies"],
+                            # Carry the PM task-comment count so the
+                            # under-bar chip survives this broadcast.
+                            # See `updated_parent_message` above for the
+                            # rationale.
+                            "taskCommentCount": parent_message.get("taskCommentCount", 0),
                             "taskId": parent_message["taskId"],
                             "taskStatus": parent_message["taskStatus"],
                             "project": parent_message["project"],
