@@ -40,7 +40,7 @@ def register_task_body_mention_events(socketio):
                 chat_type=CHAT_TYPE,
                 chat_id=project_id,
                 thread_id=0,
-                message_id=0,  # Use '0' for the task body mentioning
+                message_id=int(task_id),  # Use task_id for the task body mentioning
             ),
             "activityType": ACTIVITY_TYPE,
             "chatType": CHAT_TYPE,
@@ -88,7 +88,7 @@ def register_task_body_mention_events(socketio):
                 chat_type=CHAT_TYPE,
                 chat_id=project_id,
                 thread_id=0,
-                message_id=0,  # Use '0' for the task body mentioning
+                message_id=int(task_id),  # Use task_id for the task body mentioning
             ),
             "activity_type": ACTIVITY_TYPE,
             "chat_type": CHAT_TYPE,

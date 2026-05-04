@@ -125,7 +125,9 @@ def register_task_comment_events(socketio):
                 chat_type=CHAT_TYPE,
                 chat_id=data["project_id"],
                 thread_id=0,
-                message_id=response["comment_id"],
+                message_id=int(
+                    str(task_id) + str(response["comment_id"])
+                ),  # NOTE: concat to make it unique
             ),
             "activityType": ACTIVITY_TYPE,
             "chatType": CHAT_TYPE,
@@ -174,7 +176,9 @@ def register_task_comment_events(socketio):
                 chat_type=CHAT_TYPE,
                 chat_id=data["project_id"],
                 thread_id=0,
-                message_id=response["comment_id"],
+                message_id=int(
+                    str(task_id) + str(response["comment_id"])
+                ),  # NOTE: concat to make it unique
             ),
             "activity_type": ACTIVITY_TYPE,
             "chat_type": CHAT_TYPE,
