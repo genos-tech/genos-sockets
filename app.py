@@ -67,4 +67,14 @@ register_task_body_mention_events(socketio)
 register_reject_request_events(socketio)
 
 if __name__ == "__main__":
-    socketio.run(app, debug=True, port=8889, host="0.0.0.0")
+    import os
+
+    port = int(os.environ.get("PORT", 8889))
+    debug = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
+    socketio.run(
+        app,
+        debug=debug,
+        port=port,
+        host="0.0.0.0",
+        allow_unsafe_werkzeug=True,
+    )
