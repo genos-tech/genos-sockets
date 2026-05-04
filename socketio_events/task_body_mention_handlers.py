@@ -20,6 +20,7 @@ def register_task_body_mention_events(socketio):
 
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
+        connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
         task_id = data["task_id"]
@@ -71,6 +72,7 @@ def register_task_body_mention_events(socketio):
                 "tsSent": "",
             },
             "senderId": connected_user_id,
+            "senderName": connected_user_name,
             "reactions": [],
             "tsSent": ts_mentioned_at,
             "mentionedUserIds": list(mentioned_user_ids),

@@ -689,7 +689,7 @@ def register_thread_message_events(socketio):
                 dm_partner_user_name = dm_partner_user.get("userName", "")
                 dm_partner_user_email = dm_partner_user.get("userEmail", "")
                 sender_id = sender["userId"]
-                is_system_user = sender["isSystemUser"]
+                sender_name = sender["userName"]
                 activity = {
                     "wsType": "activity",
                     "activityId": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
@@ -737,6 +737,7 @@ def register_thread_message_events(socketio):
                     },
                     "latest_reaction_user": None,
                     "senderId": sender_id,
+                    "senderName": sender_name,
                     "receiver": receiver,
                     "reactions": [],
                     "tsSent": ts_created,

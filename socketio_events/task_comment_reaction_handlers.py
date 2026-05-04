@@ -120,6 +120,7 @@ def register_task_comment_reaction_events(socketio):
             },
             "latest_reaction_user": connected_user_id,
             "senderId": data["comment_sender_id"],
+            "senderName": connected_user_name,
             "reactions": [reaction],
             "tsSent": tsNow,
             "isRead": False,

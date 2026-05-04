@@ -158,6 +158,7 @@ def register_task_comment_events(socketio):
                 "tsSent": "",
             },
             "senderId": connected_user_id,
+            "senderName": connected_user_name,
             "reactions": [],
             "tsSent": response["ts_sent_at"],
             "mentionedUserIds": mentioned_user_ids,

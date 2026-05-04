@@ -511,6 +511,7 @@ def register_message_events(socketio):
                 dm_partner_user_name = dm_partner_user.get("userName", "")
                 dm_partner_user_email = dm_partner_user.get("userEmail", "")
                 sender_id = sender.get("userId", "")
+                sender_name = sender.get("userName", "")
 
                 activity = {
                     "wsType": "activity",
@@ -548,6 +549,7 @@ def register_message_events(socketio):
                         "tsSent": "",
                     },
                     "senderId": sender_id,
+                    "senderName": sender_name,
                     "receiver": receiver,
                     "reactions": [],
                     "tsSent": ts_created,

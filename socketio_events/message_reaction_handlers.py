@@ -303,6 +303,7 @@ def register_message_reaction_events(socketio):
                 "tsSent": tsNow,
             },
             "senderId": sender_id,
+            "senderName": connected_user_name,
             "receiver": updated_message["receiver"],
             "reactions": current_emojis,
             "tsSent": tsNow,
