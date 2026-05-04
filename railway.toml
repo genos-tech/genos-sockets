@@ -3,5 +3,6 @@ builder = "NIXPACKS"
 
 [deploy]
 startCommand = "pipenv run python backend/app.py"
-healthcheckPath = "/"
+healthcheckPath = "/health"
+healthcheckTimeout = 30
 restartPolicyType = "ON_FAILURE"

@@ -47,6 +47,16 @@ def make_session_permanent():
     session.permanent = True
 
 
+@app.route("/health")
+def health():
+    return {"status": "ok"}, 200
+
+
+@app.route("/")
+def index():
+    return {"service": "chat-app-flask", "status": "ok"}, 200
+
+
 # Register socket handlers
 register_connect_events(socketio)
 register_disconnect_events(socketio)
