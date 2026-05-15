@@ -4,7 +4,6 @@ sys.path.append("..")
 
 from flask_socketio import send, emit
 from flask import request
-from pprint import pprint
 
 from utils.common import get_jst_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
@@ -12,22 +11,16 @@ from utils.custom_logger import CustomLogger
 from utils.mention_handler import new_mentions, update_mentions
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
-
 logger = CustomLogger.setup_logger()
 
 
 def register_thread_message_events(socketio):
     @socketio.on("thread_message")
     def handle_thread_message(data):
-        logger.info("================ Receive Thread Message ================")
-        # logger.debug("request.args:")
-        # pprint(request.args)
-        # logger.debug("data:")
-        # pprint(data)
-
         team_id = request.args.get("teamId")
         connected_user_name = request.args.get("userName")
         connected_user_id = request.args.get("userId")
+        logger.info(f"thread_message: user={connected_user_name} method={data.get('methodType')}")
         access_token = request.headers.get("Authorization")
 
         method_type = data.get("methodType")
@@ -757,13 +750,10 @@ def register_thread_message_events(socketio):
                         send_to = f"mdm-{dest_cg_id}"
 
                 if send_to:
-                    # logger.info(f"Broadcasting the following message to everyone in `{send_to}`")
                     send(content, to=send_to, callback=acknowledge)
-                    # pprint(content)
 
                     if send_activity == True and activity:
                         send(activity, to=send_to, callback=acknowledge)
-                        # pprint(activity)
 
                     # Send an update parent message for num of replies.
                     if method_type == methodType.POST.value:
@@ -805,11 +795,7 @@ def register_thread_message_events(socketio):
                             "reactions": parent_message["reactions"],
                             "isEdited": True,
                         }
-                        # logger.info(
-                        #     f"Broadcasting the following message to everyone in `{send_to}`"
-                        # )
                         send(updated_message, to=send_to, callback=acknowledge)
-                        pprint(updated_message)
                 else:
                     logger.info(
                         f"Failed to set `send_to` variable due to unexpected `chat_type`: {chat_type}"
@@ -878,5 +864,3 @@ def register_thread_message_events(socketio):
                         url="chat/activity/",
                         data=activity_to_db,
                     )
-
-        logger.info("=================================================")

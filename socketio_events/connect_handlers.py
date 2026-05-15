@@ -9,20 +9,17 @@ from flask import request
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
-
 logger = CustomLogger.setup_logger()
 
 
 def register_connect_events(socketio):
     @socketio.on("connect")
     def handle_connect():
-        logger.info("============== New WS Connection ==============")
-        # logger.debug("request.args:", request.args)
-
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
+        logger.info(f"connect: user={connected_user_name} team={team_id}")
 
         if access_token in ["", None]:
             emit(
@@ -98,5 +95,3 @@ def register_connect_events(socketio):
 
             except Exception as e:
                 logger.error(traceback.format_exc())
-
-        logger.info("=================================================")

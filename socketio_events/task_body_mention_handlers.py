@@ -9,14 +9,13 @@ from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
-
 logger = CustomLogger.setup_logger()
 
 
 def register_task_body_mention_events(socketio):
     @socketio.on("task_body_mention")
     def handle_task_body_mention(data):
-        logger.info("================ Receive Task Comment ================")
+        logger.info(f"task_body_mention: user={request.args.get('userName')}")
 
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")

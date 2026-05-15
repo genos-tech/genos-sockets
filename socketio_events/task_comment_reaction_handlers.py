@@ -4,7 +4,6 @@ sys.path.append("..")
 
 from flask_socketio import send
 from flask import request
-from pprint import pprint
 
 from utils.common import get_utc_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
@@ -21,11 +20,7 @@ CHAT_TYPE = 4
 def register_task_comment_reaction_events(socketio):
     @socketio.on("task_comment_reaction")
     def handle_reaction(data):
-        logger.info("================ Receive Task Comment Reaction ================")
-        # logger.debug("request.args:")
-        # pprint(request.args)
-        # logger.debug("data:")
-        # pprint(data)
+        logger.info(f"task_comment_reaction: user={request.args.get('userName')}")
 
         connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")

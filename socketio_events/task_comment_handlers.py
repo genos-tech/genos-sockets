@@ -4,7 +4,6 @@ sys.path.append("..")
 
 from flask_socketio import send
 from flask import request
-from pprint import pprint
 
 from utils.common import generate_first_line
 from utils.callback_ack import acknowledge
@@ -19,11 +18,7 @@ logger = CustomLogger.setup_logger()
 def register_task_comment_events(socketio):
     @socketio.on("task_comment")
     def handle_task_comment(data):
-        logger.info("================ Receive Task Comment ================")
-        # logger.debug("request.args:")
-        # pprint(request.args)
-        # logger.debug("data:")
-        # pprint(data)
+        logger.info(f"task_comment: user={request.args.get('userName')}")
 
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
