@@ -18,18 +18,13 @@ logger = CustomLogger.setup_logger()
 def register_message_events(socketio):
     @socketio.on("message")
     def handle_message(data):
-        logger.info("================ Receive Message ================")
-        # logger.debug("request.args:")
-        # pprint(request.args)
-        # logger.debug("data:")
-        # pprint(data)
-
         team_id = request.args.get("teamId")
         sender_user_id = request.args.get("userId")
         sender_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
         method_type = data.get("methodType")
+        logger.info(f"message: user={sender_user_name} method={method_type} chat={data.get('destCGId')}")
         message_body = data.get("message")
         dest_cg_name = data.get("destCGName")
         dest_cg_id = int(data.get("destCGId"))
@@ -653,5 +648,3 @@ def register_message_events(socketio):
 
             else:
                 logger.warning("No message broadcasted")
-
-        logger.info("=================================================")

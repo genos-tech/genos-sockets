@@ -1,3 +1,6 @@
+import logging
+import sys
+
 from flask import Flask, session
 from flask_socketio import SocketIO
 from flask_cors import CORS
@@ -5,6 +8,13 @@ from flask_jwt_extended import JWTManager
 
 from config.config import Config
 from utils.custom_logger import CustomLogger
+
+# Redirect framework loggers to stdout so Railway doesn't classify them as errors
+for _lib in ("werkzeug", "engineio", "socketio"):
+    _lib_logger = logging.getLogger(_lib)
+    _lib_logger.handlers = [logging.StreamHandler(sys.stdout)]
+    _lib_logger.propagate = False
+
 from socketio_events.connect_handlers import register_connect_events
 from socketio_events.heartbeat_handlers import register_heartbeat_events
 from socketio_events.disconnect_handlers import register_disconnect_events

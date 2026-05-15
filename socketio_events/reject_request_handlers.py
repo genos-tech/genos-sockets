@@ -4,12 +4,10 @@ sys.path.append("..")
 
 from flask_socketio import emit, send
 from flask import request
-from pprint import pprint
 
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
-
 
 logger = CustomLogger.setup_logger()
 
@@ -30,7 +28,9 @@ REJECT_CONFIG = {
 
 
 def _handle_reject(data, config):
-    logger.info(f"============== Reject {config['log_label']} request ==============")
+    logger.info(
+        f"reject_{config['log_label']}_request: user={request.args.get('userId')} item={data.get('item_id')}"
+    )
 
     connected_user_team_id = request.args.get("teamId")
     connected_user_id = request.args.get("userId")
@@ -71,7 +71,9 @@ def _handle_reject(data, config):
         "receiver": connected_user_id,
     }
     send(send_body, to=connected_user_id, callback=acknowledge)
-    pprint(send_body)
+    logger.debug(
+        f"sent inbox to approver {send_body['receiver']} item={send_body['data']['itemId']}"
+    )
 
     # Build rejection notification for the requestor
     item_body = [
@@ -131,9 +133,9 @@ def _handle_reject(data, config):
             "receiver": sender_id,
         }
         send(send_body, to=sender_id, callback=acknowledge)
-        pprint(send_body)
-
-    logger.info("=================================================")
+        logger.debug(
+            f"sent inbox to requestor {send_body['receiver']} item={send_body['data']['itemId']}"
+        )
 
 
 def register_reject_request_events(socketio):

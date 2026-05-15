@@ -10,15 +10,14 @@ from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
-
 logger = CustomLogger.setup_logger()
 
 
 def register_heartbeat_events(socketio):
     @socketio.on("heartbeat")
     def handle_heartbeat(data):
-        logger.info("============== WS Heartbeat ==============")
         connected_user_id = request.args.get("userId")
+        logger.debug(f"heartbeat: user={connected_user_id}")
         access_token = request.headers.get("Authorization")
 
         if access_token in ["", None]:
@@ -44,5 +43,3 @@ def register_heartbeat_events(socketio):
                         to=team["teamId"],
                         callback=acknowledge,
                     )
-
-        logger.info("=================================================")

@@ -4,13 +4,11 @@ sys.path.append("..")
 
 from flask_socketio import join_room, send, emit
 from flask import request
-from pprint import pprint
 
 from utils.common import get_jst_now_without_millisec_str
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
-
 
 logger = CustomLogger.setup_logger()
 
@@ -18,12 +16,6 @@ logger = CustomLogger.setup_logger()
 def register_join_events(socketio):
     @socketio.on("join")
     def handle_join(data):
-        logger.info("============== Joining DM/GM ==============")
-        # logger.debug("request.args:")
-        # pprint(request.args)
-        # logger.debug("data:")
-        # pprint(data)
-
         connected_users_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
@@ -31,6 +23,7 @@ def register_join_events(socketio):
         joining_chat_id = data["joiningCGId"]
         joining_chat_name = data["joiningCGName"]
         chat_type = int(data["chatType"])
+        logger.info(f"join: user={connected_user_name} chat={joining_chat_name}")
 
         access_token = request.headers.get("Authorization")
         if access_token in ["", None]:
@@ -163,9 +156,6 @@ def register_join_events(socketio):
                             }
 
                             join_room(send_to)
-                            # logger.info(
-                            #     f"Broadcasting the following message to everyone in `{send_to}`"
-                            # )
                             send(content, to=send_to, callback=acknowledge)
 
                             # Send the content to the dm partner directly.
@@ -217,11 +207,9 @@ def register_join_events(socketio):
                 else:
                     logger.error(f"Unexpected chatType: {chat_type}")
 
-        logger.info("=================================================")
-
     @socketio.on("mdm_member_joined")
     def handle_mdm_member_joined(data):
-        logger.info("============== MDM Member Joined ==============")
+        logger.info(f"mdm_member_joined: mdm={data.get('mdmId')}")
         access_token = request.headers.get("Authorization")
         if access_token in ["", None]:
             emit("auth_error", {"message": "Authorization token is missing or invalid"})
@@ -287,5 +275,3 @@ def register_join_events(socketio):
                     send(content, to=str(member_id), callback=acknowledge)
         except Exception as e:
             logger.error(f"Failed to broadcast MDM join message: {e}")
-
-        logger.info("=================================================")

@@ -1,4 +1,5 @@
 import logging
+import sys
 import datetime
 import pytz
 
@@ -19,7 +20,7 @@ class CustomLogger:
 
         # Avoid adding multiple handlers
         if not logger.handlers:
-            ch = logging.StreamHandler()
+            ch = logging.StreamHandler(sys.stdout)
             ch.setLevel(logging.DEBUG)
 
             formatter = JSTFormatter(

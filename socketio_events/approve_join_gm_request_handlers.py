@@ -4,12 +4,10 @@ sys.path.append("..")
 
 from flask_socketio import emit, send
 from flask import request
-from pprint import pprint
 
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
-
 
 logger = CustomLogger.setup_logger()
 
@@ -17,11 +15,9 @@ logger = CustomLogger.setup_logger()
 def register_approve_join_gm_request_events(socketio):
     @socketio.on("approve_join_gm_request")
     def handle_approve_join_gm_request(data):
-        logger.info("============== Approve gm request ==============")
-        # logger.debug("request.args:")
-        # pprint(request.args)
-        # logger.debug("data:")
-        # pprint(data)
+        logger.info(
+            f"approve_join_gm_request: user={request.args.get('userId')} item={data.get('item_id')}"
+        )
 
         connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
@@ -106,7 +102,9 @@ def register_approve_join_gm_request_events(socketio):
                 to=prj_join_response["attendee"],
                 callback=acknowledge,
             )
-            pprint(send_body)
+            logger.debug(
+                f"sent inbox to requestor {send_body['receiver']} item={send_body['data']['itemId']}"
+            )
 
             # To approver
             request_handled_msg_response = http_request_with_token(
@@ -141,7 +139,9 @@ def register_approve_join_gm_request_events(socketio):
                 to=connected_user_id,
                 callback=acknowledge,
             )
-            pprint(send_body)
+            logger.debug(
+                f"sent inbox to approver {send_body['receiver']} item={send_body['data']['itemId']}"
+            )
 
             # "Joined" message for the approved user.
             approved_joined_msg_body = [
@@ -175,5 +175,3 @@ def register_approve_join_gm_request_events(socketio):
 
             sent_to = f"gm-{prj_join_response['gmId']}"
             send(approved_joined_msg_body, to=sent_to, callback=acknowledge)
-
-        logger.info("=================================================")

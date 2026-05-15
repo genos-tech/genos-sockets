@@ -4,12 +4,10 @@ sys.path.append("..")
 
 from flask_socketio import emit, send
 from flask import request
-from pprint import pprint
 
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from django_request_handlers.main_handler import methodType, http_request_with_token
-
 
 logger = CustomLogger.setup_logger()
 
@@ -17,11 +15,9 @@ logger = CustomLogger.setup_logger()
 def register_join_team_request_events(socketio):
     @socketio.on("join_team_request")
     def handle_join_team_request(data):
-        logger.info("============== Got join team request ==============")
-        # logger.debug("request.args:")
-        # pprint(request.args)
-        # logger.debug("data:")
-        # pprint(data)
+        logger.info(
+            f"join_team_request: user={request.args.get('userName')} team={data.get('joiningTeamName')}"
+        )
 
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
@@ -113,7 +109,7 @@ def register_join_team_request_events(socketio):
                 },
             )
             send(approver_response, to=approver_response["receiver"], callback=acknowledge)
-            pprint(approver_response)
+            logger.debug(f"sent inbox to approver {approver_response.get('receiver')}")
 
             item_body = [
                 {
@@ -168,6 +164,4 @@ def register_join_team_request_events(socketio):
                 },
             )
             send(requester_response, to=connected_user_id, callback=acknowledge)
-            pprint(requester_response)
-
-        logger.info("=================================================")
+            logger.debug(f"sent inbox to requester {connected_user_id}")
