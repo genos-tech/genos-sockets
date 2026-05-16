@@ -275,3 +275,73 @@ def register_join_events(socketio):
                     send(content, to=str(member_id), callback=acknowledge)
         except Exception as e:
             logger.error(f"Failed to broadcast MDM join message: {e}")
+
+    # Mirrors `mdm_member_joined` for the GM (chatType=2) flow. Fires when the
+    # GM creator has just POSTed `gm/join/` for each initially-selected member
+    # — those members are in the DB now but their live sockets aren't in the
+    # `gm-{id}` room yet, so without this their clients would (a) not see the
+    # new GM in the sidebar and (b) miss every real-time message until they
+    # next reconnect. We broadcast the initial "Has created this group"
+    # message to each member's user-id room; the client side detects the
+    # unknown GM in `handleGMMessage` and emits "join" to put its own socket
+    # in the gm room.
+    @socketio.on("gm_members_added")
+    def handle_gm_members_added(data):
+        logger.info(f"gm_members_added: gm={data.get('gmId')}")
+        access_token = request.headers.get("Authorization")
+        if access_token in ["", None]:
+            emit("auth_error", {"message": "Authorization token is missing or invalid"})
+            return
+
+        gm_id = data.get("gmId")
+        gm_name = data.get("gmName")
+        is_private = bool(data.get("isPrivate", False))
+        member_ids = data.get("memberIds", [])
+        sender = data.get("sender", {})
+        join_message = data.get("joinMessage") or {}
+        if not gm_id or not member_ids:
+            logger.error("gm_members_added: missing gmId or memberIds")
+            return
+
+        ts_now = get_jst_now_without_millisec_str()
+        content = {
+            "wsType": "chat",
+            "isReactionUpdated": False,
+            "chatId": int(gm_id),
+            "messageId": int(join_message.get("messageId", 1)),
+            "chatName": gm_name,
+            "chatType": 2,
+            "dmPartnerUser": {
+                "userName": "",
+                "userId": "",
+                "avatarImgPath": "",
+                "tsLastSeen": "",
+                "tsJoined": "",
+                "customStatus": "",
+            },
+            "isThread": False,
+            "content": join_message.get("content", []),
+            "contentText": join_message.get("contentText", "Has created this group"),
+            "sender": sender,
+            "receiver": {
+                "userName": "",
+                "userId": "",
+                "avatarImgPath": "",
+                "tsLastSeen": "",
+                "tsJoined": "",
+                "customStatus": "",
+            },
+            "reactions": [],
+            "taskId": None,
+            "taskStatus": None,
+            "tsSent": join_message.get("tsSent", ts_now),
+            "tsUpdated": join_message.get("tsUpdated", ts_now),
+            "isEdited": False,
+            "lastReadMessageId": -1,
+            "isPrivate": is_private,
+        }
+
+        sender_id = sender.get("userId", "")
+        for member_id in member_ids:
+            if member_id and str(member_id) != str(sender_id):
+                send(content, to=str(member_id), callback=acknowledge)
