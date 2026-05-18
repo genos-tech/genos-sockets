@@ -1,11 +1,44 @@
-import requests
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from pprint import pprint
+
+import requests
+from cachetools import TTLCache
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from utils.custom_logger import CustomLogger
 from config.config import DJANGO_BASEURL
 
 logger = CustomLogger.setup_logger()
+
+
+# Shared executor for parallel HTTP fanout from socket handlers. Under threading
+# async_mode it uses OS threads; once gevent monkey-patches threading, each
+# worker becomes a cooperative greenlet that yields on I/O — both modes work.
+fanout_executor = ThreadPoolExecutor(max_workers=16, thread_name_prefix="ws-fanout")
+
+
+_session = requests.Session()
+_adapter = HTTPAdapter(
+    pool_connections=20,
+    pool_maxsize=100,
+    max_retries=Retry(
+        total=2,
+        backoff_factor=0.2,
+        status_forcelist=[502, 503, 504],
+        allowed_methods=frozenset(["GET", "POST", "PUT", "DELETE"]),
+    ),
+)
+_session.mount("http://", _adapter)
+_session.mount("https://", _adapter)
+
+DEFAULT_TIMEOUT = (3, 10)
+
+_cache_60s = TTLCache(maxsize=10_000, ttl=60)
+_cache_30s = TTLCache(maxsize=10_000, ttl=30)
+_cache_lock = threading.Lock()
 
 
 class methodType(Enum):
@@ -59,18 +92,23 @@ def http_request_with_token(
         sanitized_url += "?{}".format("&".join(q))
 
     try:
-        logger.debug("[{}] {}".format(method, sanitized_url))
-        logger.debug("[{}] queries: {}".format(method, queries))
-        logger.debug("[{}] data: {}".format(method, data))
         match method:
             case methodType.GET:
-                response = requests.get(sanitized_url, json=data, headers=headers)
+                response = _session.get(
+                    sanitized_url, json=data, headers=headers, timeout=DEFAULT_TIMEOUT
+                )
             case methodType.POST:
-                response = requests.post(sanitized_url, json=data, headers=headers)
+                response = _session.post(
+                    sanitized_url, json=data, headers=headers, timeout=DEFAULT_TIMEOUT
+                )
             case methodType.PUT:
-                response = requests.put(sanitized_url, json=data, headers=headers)
+                response = _session.put(
+                    sanitized_url, json=data, headers=headers, timeout=DEFAULT_TIMEOUT
+                )
             case methodType.DELETE:
-                response = requests.delete(sanitized_url, json=data, headers=headers)
+                response = _session.delete(
+                    sanitized_url, json=data, headers=headers, timeout=DEFAULT_TIMEOUT
+                )
             case _:
                 raise ValueError(f"Unexpected request type: {method}")
 
@@ -84,3 +122,65 @@ def http_request_with_token(
 
     except requests.exceptions.RequestException as e:
         return {"error": str(e)}
+
+
+def cached_get(
+    access_token: str,
+    url: str,
+    queries: dict = None,
+    ttl: int = 60,
+):
+    """
+    TTL-cached GET wrapper for read-mostly endpoints. Pass ttl=30 for endpoints
+    whose underlying data changes more often (e.g. team membership), ttl=60 for
+    stabler ones (user profile snapshots).
+
+    The cache key is (url, queries) — access_token is intentionally excluded so
+    multiple users share the same cached response for identical query
+    parameters. On a miss the token is still forwarded to Django for
+    authorization, but on a HIT Django is skipped entirely. **CALLER MUST
+    INCLUDE WHATEVER IDENTIFIERS DJANGO AUTHORIZES ON INSIDE `queries`** (e.g.
+    `team_id`, `user_id`) so the cache key encodes the authorization scope. Do
+    NOT use this helper for endpoints whose response depends on the caller's
+    identity beyond what's already in the query parameters. Staleness window is
+    bounded by ttl seconds.
+    """
+    if queries is None:
+        queries = {}
+
+    cache = _cache_30s if ttl <= 30 else _cache_60s
+    key = (url, tuple(sorted((k, str(v)) for k, v in queries.items())))
+
+    with _cache_lock:
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+
+    result = http_request_with_token(
+        access_token=access_token,
+        method=methodType.GET,
+        url=url,
+        queries=queries,
+    )
+
+    if isinstance(result, dict) and "error" in result:
+        return result
+
+    with _cache_lock:
+        cache[key] = result
+
+    return result
+
+
+def invalidate_cache(url: str = None):
+    """Clear cached responses; pass a url prefix to evict matching entries only."""
+    with _cache_lock:
+        if url is None:
+            _cache_30s.clear()
+            _cache_60s.clear()
+            return
+        prefix = url[1:] if url.startswith("/") else url
+        for cache in (_cache_30s, _cache_60s):
+            to_delete = [k for k in list(cache.keys()) if k[0].startswith(prefix)]
+            for k in to_delete:
+                del cache[k]

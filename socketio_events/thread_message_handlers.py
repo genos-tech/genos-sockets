@@ -9,7 +9,12 @@ from utils.common import get_jst_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from utils.mention_handler import new_mentions, update_mentions
-from django_request_handlers.main_handler import methodType, http_request_with_token
+from django_request_handlers.main_handler import (
+    methodType,
+    http_request_with_token,
+    cached_get,
+    fanout_executor,
+)
 
 logger = CustomLogger.setup_logger()
 
@@ -604,25 +609,35 @@ def register_thread_message_events(socketio):
                 if message_id not in [None, -1]:
                     content_text = generate_first_line(thread_message_body[0])
 
-                    # Get user info
-                    sender = http_request_with_token(
-                        access_token=access_token,
-                        method=methodType.GET,
-                        url="team/getTeamMemberInfo/",
-                        queries={"team_id": team_id, "user_id": sender_user_id},
-                    )
-
+                    # For DM: fetch sender + receiver in parallel. Non-DM only
+                    # needs sender; cache hits make both paths near-instant.
                     if chat_type == 1:
                         chat_group_name = sender_user_name
-                        receiver = http_request_with_token(
+                        sender_future = fanout_executor.submit(
+                            cached_get,
                             access_token=access_token,
-                            method=methodType.GET,
+                            url="team/getTeamMemberInfo/",
+                            queries={"team_id": team_id, "user_id": sender_user_id},
+                            ttl=60,
+                        )
+                        receiver_future = fanout_executor.submit(
+                            cached_get,
+                            access_token=access_token,
                             url="team/getTeamMemberInfo/",
                             queries={"team_id": team_id, "user_id": dm_partner_user_id},
+                            ttl=60,
                         )
+                        sender = sender_future.result()
+                        receiver = receiver_future.result()
                         dm_partner_user = sender
                     else:
                         chat_group_name = dest_cg_name
+                        sender = cached_get(
+                            access_token=access_token,
+                            url="team/getTeamMemberInfo/",
+                            queries={"team_id": team_id, "user_id": sender_user_id},
+                            ttl=60,
+                        )
                         receiver = {
                             "userName": "",
                             "userId": "",

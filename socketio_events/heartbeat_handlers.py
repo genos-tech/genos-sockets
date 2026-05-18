@@ -8,7 +8,7 @@ from flask import request
 
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from django_request_handlers.main_handler import methodType, http_request_with_token
+from django_request_handlers.main_handler import cached_get
 
 logger = CustomLogger.setup_logger()
 
@@ -17,7 +17,6 @@ def register_heartbeat_events(socketio):
     @socketio.on("heartbeat")
     def handle_heartbeat(data):
         connected_user_id = request.args.get("userId")
-        logger.debug(f"heartbeat: user={connected_user_id}")
         access_token = request.headers.get("Authorization")
 
         if access_token in ["", None]:
@@ -28,13 +27,11 @@ def register_heartbeat_events(socketio):
             if is_online and user:
                 user["isOnline"] = True
 
-                my_teams = http_request_with_token(
+                my_teams = cached_get(
                     access_token=access_token,
-                    method=methodType.GET,
                     url="team/getMyTeams/",
-                    queries={
-                        "user_id": connected_user_id,
-                    },
+                    queries={"user_id": connected_user_id},
+                    ttl=30,
                 )
 
                 for team in my_teams:

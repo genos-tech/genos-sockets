@@ -8,7 +8,11 @@ from flask import request
 from utils.common import get_utc_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from django_request_handlers.main_handler import methodType, http_request_with_token
+from django_request_handlers.main_handler import (
+    methodType,
+    http_request_with_token,
+    cached_get,
+)
 
 
 logger = CustomLogger.setup_logger()
@@ -30,6 +34,12 @@ def register_message_reaction_events(socketio):
         current_emojis = list(data.get("current_emojis"))
         is_reaction_deleted = False
         send_activity = data.get("send_activity", True)
+        # Optional client-provided snapshot of the reacted-to message; when
+        # present, skip the per-chat-type Django refetch since the React store
+        # already has this data. Snapshot shape: {sender, receiver, taskId,
+        # content, contentText, dmPartnerUser, tsSent, tsUpdated,
+        # lastReadMessageId, isEdited, isPrivate, systemUserId}.
+        message_snapshot = data.get("messageSnapshot")
 
         # Insert a new reaction
         if method_type == methodType.POST.value:
@@ -70,7 +80,29 @@ def register_message_reaction_events(socketio):
 
         # Get the updated message with "reaction" updated.
         updated_message = {}
-        if int(data.get("is_thread_binary")) == 0:
+        is_thread_binary = int(data.get("is_thread_binary"))
+        if message_snapshot:
+            # Fast path: client supplied the message; skip the 8-way Django refetch.
+            # `reactions` is set after the append/no-append below so it reflects
+            # the post-mutation state, mirroring what the refetch path returns.
+            updated_message = {
+                "messageId": int(data.get("message_id")),
+                "chatId": int(data.get("chat_id")),
+                "threadId": int(data.get("thread_id") or 0),
+                "content": message_snapshot.get("content"),
+                "contentText": message_snapshot.get("contentText", ""),
+                "sender": message_snapshot.get("sender") or {},
+                "receiver": message_snapshot.get("receiver") or {},
+                "taskId": message_snapshot.get("taskId"),
+                "taskStatus": message_snapshot.get("taskStatus"),
+                "tsSent": message_snapshot.get("tsSent", ""),
+                "tsUpdated": message_snapshot.get("tsUpdated", ""),
+                "lastReadMessageId": message_snapshot.get("lastReadMessageId", -1),
+                "isPrivate": message_snapshot.get("isPrivate"),
+                "systemUserId": message_snapshot.get("systemUserId"),
+                "isThread": is_thread_binary == 1,
+            }
+        elif is_thread_binary == 0:
             if int(data.get("chat_type")) == 1:
                 updated_message = http_request_with_token(
                     access_token=access_token,
@@ -179,15 +211,18 @@ def register_message_reaction_events(socketio):
 
         # If it's a DM, set the `dm_partner_user`.
         if int(data.get("chat_type")) == 1:
-            dm_partner_user = http_request_with_token(
-                access_token=access_token,
-                method=methodType.GET,
-                url="team/getTeamMemberInfo/",
-                queries={
-                    "team_id": data.get("team_id"),
-                    "user_id": data.get("dm_partner_user_id"),
-                },
-            )
+            if message_snapshot and message_snapshot.get("dmPartnerUser"):
+                dm_partner_user = message_snapshot["dmPartnerUser"]
+            else:
+                dm_partner_user = cached_get(
+                    access_token=access_token,
+                    url="team/getTeamMemberInfo/",
+                    queries={
+                        "team_id": data.get("team_id"),
+                        "user_id": data.get("dm_partner_user_id"),
+                    },
+                    ttl=60,
+                )
             chat_name = dm_partner_user["userName"]
         else:
             dm_partner_user = {
@@ -227,6 +262,11 @@ def register_message_reaction_events(socketio):
                     "tsSent": tsNow,
                 }
             )
+
+        # In the snapshot path the refetch was skipped, so the broadcast's
+        # reactions list comes from `current_emojis` (now post-mutation).
+        if message_snapshot:
+            updated_message["reactions"] = current_emojis
 
         thread_id = data.get("thread_id") if is_thread == 1 else 0
 

@@ -1,4 +1,5 @@
 import logging
+import os
 import sys
 import datetime
 import pytz
@@ -15,13 +16,16 @@ class JSTFormatter(logging.Formatter):
 class CustomLogger:
     @staticmethod
     def setup_logger():
+        level_name = os.environ.get("LOG_LEVEL", "INFO").upper()
+        level = getattr(logging, level_name, logging.INFO)
+
         logger = logging.getLogger("my_logger")
-        logger.setLevel(logging.DEBUG)
+        logger.setLevel(level)
 
         # Avoid adding multiple handlers
         if not logger.handlers:
             ch = logging.StreamHandler(sys.stdout)
-            ch.setLevel(logging.DEBUG)
+            ch.setLevel(level)
 
             formatter = JSTFormatter(
                 "[%(asctime)s] %(levelname)s: %(message)s", "%Y-%m-%d %H:%M:%S %Z"

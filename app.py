@@ -1,3 +1,25 @@
+# Monkey-patch the standard library BEFORE any other import so blocking I/O in
+# `requests`, `threading.Lock`, and friends becomes cooperative under gevent.
+# Falls back transparently to threading async_mode when gevent is not installed
+# (e.g. fresh checkout before `pipenv install`) — the backend still runs, just
+# without the concurrency boost.
+try:
+    from gevent import monkey  # noqa: E402
+
+    monkey.patch_all()
+    _ASYNC_MODE = "gevent"
+except ImportError:
+    # Print to stderr early — the regular logger isn't configured yet, and we
+    # need this visible so a missing dep doesn't silently regress concurrency.
+    import sys as _sys
+
+    print(
+        "[app.py] gevent not installed — falling back to threading async_mode. "
+        "Run `pipenv install` to enable cooperative concurrency.",
+        file=_sys.stderr,
+    )
+    _ASYNC_MODE = "threading"
+
 import logging
 import sys
 
@@ -46,7 +68,12 @@ logger = CustomLogger.setup_logger()
 app = Flask(__name__)
 app.config.from_object(Config)
 
-socketio = SocketIO(app, cors_allowed_origins=Config.CORS_ORIGINS, manage_session=True)
+socketio = SocketIO(
+    app,
+    async_mode=_ASYNC_MODE,
+    cors_allowed_origins=Config.CORS_ORIGINS,
+    manage_session=True,
+)
 jwt = JWTManager(app)
 CORS(
     app,

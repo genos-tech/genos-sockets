@@ -9,10 +9,30 @@ from utils.common import get_jst_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from utils.mention_handler import new_mentions, update_mentions
-from django_request_handlers.main_handler import methodType, http_request_with_token
-
+from django_request_handlers.main_handler import (
+    methodType,
+    http_request_with_token,
+    cached_get,
+    fanout_executor,
+)
 
 logger = CustomLogger.setup_logger()
+
+
+# 1=DM, 2=GM, 3=PM (project), 4=MDM (matches reference/chat_type_codes memory).
+# `url` is the Django POST/PUT endpoint, `id_field` is the JSON key Django
+# expects for the chat-group id, `room` is the Flask-SocketIO room prefix.
+CHAT_TYPE_CONFIG = {
+    1: {"url": "dm/message/", "id_field": "dm_id", "room": "dm"},
+    2: {"url": "gm/message/", "id_field": "gm_id", "room": "gm"},
+    3: {"url": "pm/message/", "id_field": "project_id", "room": "prj"},
+    4: {"url": "mdm/message/", "id_field": "mdm_id", "room": "mdm"},
+}
+
+
+def _room_for(chat_type, chat_id):
+    cfg = CHAT_TYPE_CONFIG.get(chat_type)
+    return f"{cfg['room']}-{chat_id}" if cfg else None
 
 
 def register_message_events(socketio):
@@ -24,7 +44,9 @@ def register_message_events(socketio):
         access_token = request.headers.get("Authorization")
 
         method_type = data.get("methodType")
-        logger.info(f"message: user={sender_user_name} method={method_type} chat={data.get('destCGId')}")
+        logger.info(
+            f"message: user={sender_user_name} method={method_type} chat={data.get('destCGId')}"
+        )
         message_body = data.get("message")
         dest_cg_name = data.get("destCGName")
         dest_cg_id = int(data.get("destCGId"))
@@ -45,17 +67,7 @@ def register_message_events(socketio):
                 to=dest_cg_id,
             )
         elif method_type == methodType.DELETE.value:
-            send_to = None
-            match chat_type:
-                case 1:
-                    send_to = f"dm-{dest_cg_id}"
-                case 2:
-                    send_to = f"gm-{dest_cg_id}"
-                case 3:
-                    send_to = f"prj-{dest_cg_id}"
-                case 4:
-                    send_to = f"mdm-{dest_cg_id}"
-
+            send_to = _room_for(chat_type, dest_cg_id)
             if send_to:
                 send(
                     {
@@ -87,303 +99,136 @@ def register_message_events(socketio):
             mentioned_user_ids = []
             last_read_message_id = -1
 
-            if chat_type == 1:
-                if dest_cg_id == -1:
-                    # Check DM existence
+            cfg = CHAT_TYPE_CONFIG.get(chat_type)
+
+            # DM-specific pre-flight: when destCGId is -1, the client hasn't
+            # created the DM yet — check existence and create on demand. For
+            # non-DM, -1 is an invalid destination.
+            if chat_type == 1 and dest_cg_id == -1:
+                response = http_request_with_token(
+                    access_token=access_token,
+                    method=methodType.GET,
+                    url="dm/checkExistence/",
+                    queries={
+                        "team_id": team_id,
+                        "user_1_id": sender_user_id,
+                        "user_2_id": dm_partner_user_id,
+                    },
+                )
+                dm_exists = response.get("dm_exists", None)
+                dm_id_from_resp = response.get("dm_id", None)
+                if dm_exists is None:
+                    emit(
+                        "param_error",
+                        {"message": "Can't find dm_exists from the response body."},
+                    )
+                    logger.error(response)
+                    dest_cg_id = None
+                elif not bool(dm_exists):
                     response = http_request_with_token(
                         access_token=access_token,
-                        method=methodType.GET,
-                        url="dm/checkExistence/",
-                        queries={
-                            "team_id": team_id,
+                        method=methodType.POST,
+                        url="dm/create/",
+                        data={
+                            "team": team_id,
                             "user_1_id": sender_user_id,
                             "user_2_id": dm_partner_user_id,
                         },
                     )
+                    dest_cg_id = int(response["dm_id"])
+                else:
+                    dest_cg_id = int(dm_id_from_resp)
+            elif chat_type != 1 and dest_cg_id == -1:
+                error_msg = f"Destination GM Id is wrong: {dest_cg_id}"
+                emit("param_error", {"message": error_msg})
+                logger.error(error_msg)
 
-                    dm_exists = response.get("dm_exists", None)
-                    dm_id = response.get("dm_id", None)
-
-                    if dm_exists == None:
-                        emit(
-                            "param_error",
-                            {"message": "Can't find dm_exists from the response body."},
-                        )
-                        logger.error(response)
-                        dest_cg_id = None
-                    elif bool(dm_exists) == False:
-                        # Create a new DM
-                        response = http_request_with_token(
-                            access_token=access_token,
-                            method=methodType.POST,
-                            url="dm/create/",
-                            data={
-                                "team": team_id,
-                                "user_1_id": sender_user_id,
-                                "user_2_id": dm_partner_user_id,
-                            },
-                        )
-                        dest_cg_id = int(response["dm_id"])
-                    else:
-                        dest_cg_id = int(dm_id)
-
-                if dest_cg_id:
-                    if method_type == methodType.POST.value:
-                        # insert a dm message
-                        response = http_request_with_token(
-                            access_token=access_token,
-                            method=methodType.POST,
-                            url="dm/message/",
-                            data={
-                                "dm_id": dest_cg_id,
-                                "sender_id": sender_user_id,
-                                "receiver_id": dm_partner_user_id,
-                                "message_body": message_body,
-                            },
-                        )
-
-                        ts_created = response["ts_sent_at"]
-                        ts_updated = response["ts_updated_at"]
-                        message_id = int(response["message_id"])
-                        last_read_message_id = int(response["last_read_message_id"])
-                        chat_id = dest_cg_id
-
-                        mentioned_user_ids = new_mentions(
-                            access_token=access_token,
-                            message_body=message_body,
-                            post_data={
-                                "team_id": team_id,
-                                "chat_type": chat_type,
-                                "chat_id": chat_id,
-                                "is_thread_binary": 0,
-                                "thread_id": 0,
-                                "message_id": message_id,
-                            },
-                        )
-
-                    elif method_type == methodType.PUT.value:
-                        # update a dm message
-                        if message_id_for_put_method:
-                            response = http_request_with_token(
-                                access_token=access_token,
-                                method=methodType.PUT,
-                                url="dm/message/",
-                                data={
-                                    "dm_id": dest_cg_id,
-                                    "message_id": message_id_for_put_method,
-                                    "message_body": message_body,
-                                    "task_id": task_id,
-                                },
-                            )
-
-                            ts_created = response["ts_sent_at"]
-                            ts_updated = response["ts_updated_at"]
-                            message_id = int(response["message_id"])
-                            last_read_message_id = int(response["last_read_message_id"])
-                            chat_id = dest_cg_id
-                            is_edited = True
-
-                            deleted_user_ids, mentioned_user_ids = update_mentions(
-                                access_token=access_token,
-                                message_body=message_body,
-                                queries={
-                                    "team_id": team_id,
-                                    "chat_type": chat_type,
-                                    "chat_id": chat_id,
-                                    "is_thread_binary": 0,
-                                    "thread_id": 0,
-                                    "message_id": message_id,
-                                },
-                            )
-
-                        else:
-                            logger.error("messageIdForPut is required.")
-
-            else:
-                if dest_cg_id == -1:
-                    error_msg = f"Destination GM Id is wrong: {dest_cg_id}"
+            # PM-specific: system-user substitution + task_id requirement.
+            # Matches the original behavior of emitting the error but still
+            # proceeding to POST (Django will reject task_id=None).
+            if chat_type == 3:
+                if system_user_id:
+                    sender_user_id = system_user_id
+                if task_id is None:
+                    error_msg = f"task_id not found: {task_id}"
                     emit("param_error", {"message": error_msg})
                     logger.error(error_msg)
-                elif chat_type == 2:
-                    if method_type == methodType.POST.value:
-                        # insert a gm message
-                        response = http_request_with_token(
-                            access_token=access_token,
-                            method=methodType.POST,
-                            url="gm/message/",
-                            data={
-                                "gm_id": dest_cg_id,
-                                "sender_id": sender_user_id,
-                                "message_body": message_body,
-                            },
-                        )
 
-                        ts_created = response["ts_sent_at"]
-                        ts_updated = response["ts_updated_at"]
-                        message_id = int(response["message_id"])
-                        last_read_message_id = int(response["last_read_message_id"])
-                        chat_id = dest_cg_id
+            # Common POST/PUT path. Skipped if dest_cg_id became None (DM
+            # creation failed) or stayed -1 (non-DM with invalid destination).
+            if cfg and dest_cg_id and dest_cg_id != -1:
+                base_data = {
+                    cfg["id_field"]: dest_cg_id,
+                    "message_body": message_body,
+                }
 
-                        mentioned_user_ids = new_mentions(
-                            access_token=access_token,
-                            message_body=message_body,
-                            post_data={
-                                "team_id": team_id,
-                                "chat_type": chat_type,
-                                "chat_id": chat_id,
-                                "is_thread_binary": 0,
-                                "thread_id": 0,
-                                "message_id": message_id,
-                            },
-                        )
+                if method_type == methodType.POST.value:
+                    post_data = {
+                        **base_data,
+                        "sender_id": sender_user_id,
+                    }
+                    if chat_type == 1:
+                        post_data["receiver_id"] = dm_partner_user_id
+                    if chat_type == 3:
+                        post_data["task_id"] = task_id
 
-                    elif method_type == methodType.PUT.value:
-                        # update a gm message
-                        if message_id_for_put_method:
-                            response = http_request_with_token(
-                                access_token=access_token,
-                                method=methodType.PUT,
-                                url="gm/message/",
-                                data={
-                                    "gm_id": dest_cg_id,
-                                    "message_id": message_id_for_put_method,
-                                    "message_body": message_body,
-                                    "task_id": task_id,
-                                },
-                            )
-
-                            ts_created = response["ts_sent_at"]
-                            ts_updated = response["ts_updated_at"]
-                            message_id = int(response["message_id"])
-                            last_read_message_id = int(response["last_read_message_id"])
-                            chat_id = dest_cg_id
-                            is_edited = True
-
-                            deleted_user_ids, mentioned_user_ids = update_mentions(
-                                access_token=access_token,
-                                message_body=message_body,
-                                queries={
-                                    "team_id": team_id,
-                                    "chat_type": chat_type,
-                                    "chat_id": chat_id,
-                                    "is_thread_binary": 0,
-                                    "thread_id": 0,
-                                    "message_id": message_id,
-                                },
-                            )
-
-                        else:
-                            logger.error("messageIdForPut is required.")
-
-                elif chat_type == 3:
-                    # If `system_user_id` is passed from frontend, a message is coming from system.
-                    # Not from actual users.
-                    if system_user_id:
-                        sender_user_id = system_user_id
-
-                    if task_id == None:
-                        error_msg = f"task_id not found: {task_id}"
-                        emit("param_error", {"message": error_msg})
-                        logger.error(error_msg)
-
+                    response = http_request_with_token(
+                        access_token=access_token,
+                        method=methodType.POST,
+                        url=cfg["url"],
+                        data=post_data,
+                    )
+                    ts_created = response["ts_sent_at"]
+                    ts_updated = response["ts_updated_at"]
+                    message_id = int(response["message_id"])
+                    last_read_message_id = int(response.get("last_read_message_id", -1))
                     chat_id = dest_cg_id
 
-                    if method_type == methodType.POST.value:
-                        # insert a pm message
+                    mentioned_user_ids = new_mentions(
+                        access_token=access_token,
+                        message_body=message_body,
+                        post_data={
+                            "team_id": team_id,
+                            "chat_type": chat_type,
+                            "chat_id": chat_id,
+                            "is_thread_binary": 0,
+                            "thread_id": 0,
+                            "message_id": message_id,
+                        },
+                    )
+
+                elif method_type == methodType.PUT.value:
+                    # PM uniquely allows a PUT with task_id alone.
+                    if chat_type == 3:
+                        put_ok = bool(message_id_for_put_method or task_id)
+                        missing_err = "Either task_id or messageIdForPut is required at least."
+                    else:
+                        put_ok = bool(message_id_for_put_method)
+                        missing_err = "messageIdForPut is required."
+
+                    if put_ok:
+                        put_data = {
+                            **base_data,
+                            "message_id": message_id_for_put_method,
+                            "task_id": task_id,
+                        }
                         response = http_request_with_token(
                             access_token=access_token,
-                            method=methodType.POST,
-                            url="pm/message/",
-                            data={
-                                "project_id": dest_cg_id,
-                                "sender_id": sender_user_id,
-                                "message_body": message_body,
-                                "task_id": task_id,
-                            },
+                            method=methodType.PUT,
+                            url=cfg["url"],
+                            data=put_data,
                         )
-
-                        ts_created = response["ts_sent_at"]
-                        ts_updated = response["ts_updated_at"]
-                        message_id = int(response["message_id"])
-                        last_read_message_id = int(response["last_read_message_id"])
-                        chat_id = dest_cg_id
-
-                        mentioned_user_ids = new_mentions(
-                            access_token=access_token,
-                            message_body=message_body,
-                            post_data={
-                                "team_id": team_id,
-                                "chat_type": chat_type,
-                                "chat_id": chat_id,
-                                "is_thread_binary": 0,
-                                "thread_id": 0,
-                                "message_id": message_id,
-                            },
-                        )
-
-                    elif method_type == methodType.PUT.value:
-                        # Update a pm message
-                        if message_id_for_put_method or task_id:
-                            response = http_request_with_token(
-                                access_token=access_token,
-                                method=methodType.PUT,
-                                url="pm/message/",
-                                data={
-                                    "project_id": dest_cg_id,
-                                    "task_id": task_id,
-                                    "message_id": message_id_for_put_method,
-                                    "message_body": message_body,
-                                },
-                            )
-
-                            ts_created = response["ts_sent_at"]
-                            ts_updated = response["ts_updated_at"]
-                            message_id = int(response["message_id"])
-                            last_read_message_id = int(response["last_read_message_id"])
-                            chat_id = dest_cg_id
-                            is_edited = True
-
-                            deleted_user_ids, mentioned_user_ids = update_mentions(
-                                access_token=access_token,
-                                message_body=message_body,
-                                queries={
-                                    "team_id": team_id,
-                                    "chat_type": chat_type,
-                                    "chat_id": chat_id,
-                                    "is_thread_binary": 0,
-                                    "thread_id": 0,
-                                    "message_id": message_id,
-                                },
-                            )
-
-                        else:
-                            logger.error("Either task_id or messageIdForPut is required at least.")
-
-                elif chat_type == 4:
-                    chat_id = dest_cg_id
-
-                    if method_type == methodType.POST.value:
-                        response = http_request_with_token(
-                            access_token=access_token,
-                            method=methodType.POST,
-                            url="mdm/message/",
-                            data={
-                                "mdm_id": dest_cg_id,
-                                "sender_id": sender_user_id,
-                                "message_body": message_body,
-                            },
-                        )
-
                         ts_created = response["ts_sent_at"]
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["message_id"])
                         last_read_message_id = int(response.get("last_read_message_id", -1))
                         chat_id = dest_cg_id
+                        is_edited = True
 
-                        mentioned_user_ids = new_mentions(
+                        deleted_user_ids, mentioned_user_ids = update_mentions(
                             access_token=access_token,
                             message_body=message_body,
-                            post_data={
+                            queries={
                                 "team_id": team_id,
                                 "chat_type": chat_type,
                                 "chat_id": chat_id,
@@ -392,67 +237,43 @@ def register_message_events(socketio):
                                 "message_id": message_id,
                             },
                         )
-
-                    elif method_type == methodType.PUT.value:
-                        if message_id_for_put_method:
-                            response = http_request_with_token(
-                                access_token=access_token,
-                                method=methodType.PUT,
-                                url="mdm/message/",
-                                data={
-                                    "mdm_id": dest_cg_id,
-                                    "message_id": message_id_for_put_method,
-                                    "message_body": message_body,
-                                    "task_id": task_id,
-                                },
-                            )
-
-                            ts_created = response["ts_sent_at"]
-                            ts_updated = response["ts_updated_at"]
-                            message_id = int(response["message_id"])
-                            last_read_message_id = int(response.get("last_read_message_id", -1))
-                            chat_id = dest_cg_id
-                            is_edited = True
-
-                            deleted_user_ids, mentioned_user_ids = update_mentions(
-                                access_token=access_token,
-                                message_body=message_body,
-                                queries={
-                                    "team_id": team_id,
-                                    "chat_type": chat_type,
-                                    "chat_id": chat_id,
-                                    "is_thread_binary": 0,
-                                    "thread_id": 0,
-                                    "message_id": message_id,
-                                },
-                            )
-
-                        else:
-                            logger.error("messageIdForPut is required.")
+                    else:
+                        logger.error(missing_err)
 
             if message_id not in [None, -1]:
                 content_text = generate_first_line(message_body[0])
 
-                # Get user info
-                sender = http_request_with_token(
-                    access_token=access_token,
-                    method=methodType.GET,
-                    url="team/getTeamMemberInfo/",
-                    queries={"team_id": team_id, "user_id": sender_user_id},
-                )
+                chat_group_name = dest_cg_name
 
-                # For DM
+                # For DM: fetch sender + receiver in parallel (the only useful
+                # parallel path here; non-DM only fetches sender). Cache hits
+                # complete instantly so this only adds wall-clock savings when
+                # one of the user-info entries is cold.
                 if chat_type == 1:
-                    chat_group_name = dest_cg_name
-                    receiver = http_request_with_token(
+                    sender_future = fanout_executor.submit(
+                        cached_get,
                         access_token=access_token,
-                        method=methodType.GET,
+                        url="team/getTeamMemberInfo/",
+                        queries={"team_id": team_id, "user_id": sender_user_id},
+                        ttl=60,
+                    )
+                    receiver_future = fanout_executor.submit(
+                        cached_get,
+                        access_token=access_token,
                         url="team/getTeamMemberInfo/",
                         queries={"team_id": team_id, "user_id": dm_partner_user_id},
+                        ttl=60,
                     )
+                    sender = sender_future.result()
+                    receiver = receiver_future.result()
                     dm_partner_user = sender
                 else:
-                    chat_group_name = dest_cg_name
+                    sender = cached_get(
+                        access_token=access_token,
+                        url="team/getTeamMemberInfo/",
+                        queries={"team_id": team_id, "user_id": sender_user_id},
+                        ttl=60,
+                    )
                     receiver = {
                         "userName": "",
                         "userId": "",
@@ -552,27 +373,18 @@ def register_message_events(socketio):
                     "isRead": False,
                 }
 
-                send_to = None
-                match chat_type:
-                    case 1:
-                        send_to = f"dm-{dest_cg_id}"
-                    case 2:
-                        send_to = f"gm-{dest_cg_id}"
-                    case 3:
-                        send_to = f"prj-{dest_cg_id}"
-                    case 4:
-                        send_to = f"mdm-{dest_cg_id}"
+                send_to = _room_for(chat_type, dest_cg_id)
 
                 if send_to:
                     send(content, to=send_to, callback=acknowledge)
 
                     if chat_type == 4:
                         try:
-                            mdm_members = http_request_with_token(
+                            mdm_members = cached_get(
                                 access_token=access_token,
-                                method=methodType.GET,
                                 url="mdm/members/",
                                 queries={"mdm_id": dest_cg_id},
+                                ttl=30,
                             )
                             for member in mdm_members.get("members", []):
                                 member_id = member.get("attendee_id") or member.get("attendee")
