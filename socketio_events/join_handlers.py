@@ -8,7 +8,12 @@ from flask import request
 from utils.common import get_jst_now_without_millisec_str
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from django_request_handlers.main_handler import methodType, http_request_with_token
+from django_request_handlers.main_handler import (
+    methodType,
+    http_request_with_token,
+    cached_get,
+    fanout_executor,
+)
 
 logger = CustomLogger.setup_logger()
 
@@ -89,27 +94,31 @@ def register_join_events(socketio):
                                 },
                             ]
 
-                            # Get connected user info
-                            sender = http_request_with_token(
+                            # Fetch sender + receiver user info in parallel via
+                            # the shared fanout executor; both are cache-warm
+                            # (60s TTL) thanks to the message-handler hot path.
+                            sender_future = fanout_executor.submit(
+                                cached_get,
                                 access_token=access_token,
-                                method=methodType.GET,
                                 url="team/getTeamMemberInfo/",
                                 queries={
                                     "team_id": connected_users_team_id,
                                     "user_id": connected_user_id,
                                 },
+                                ttl=60,
                             )
-
-                            # Get dm-partner user info
-                            receiver = http_request_with_token(
+                            receiver_future = fanout_executor.submit(
+                                cached_get,
                                 access_token=access_token,
-                                method=methodType.GET,
                                 url="team/getTeamMemberInfo/",
                                 queries={
                                     "team_id": connected_users_team_id,
                                     "user_id": dm_partner_user_id,
                                 },
+                                ttl=60,
                             )
+                            sender = sender_future.result()
+                            receiver = receiver_future.result()
 
                             # Add initial message
                             response = http_request_with_token(
