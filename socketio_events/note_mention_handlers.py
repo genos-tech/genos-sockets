@@ -75,6 +75,24 @@ def register_note_mention_events(socketio):
         message_unique_key = f"note-{note_type}-{note_id}"
         first_line_content = f"Mentioned in the {NOTE_TYPE_LABELS[note_type]}: {note_title}"
 
+        # Task notes carry their parent project/task FK in the socket
+        # payload (the frontend reads them off `TaskNoteProps`). Forward
+        # them so the ActivityFact row gets populated — that's what lets
+        # `ActivityTypeChips` render the task-id chip on the feed item
+        # without an extra round-trip. Personal / chat notes have no
+        # such parent so we leave them unset.
+        forwarded_project_id = None
+        forwarded_task_id = None
+        if note_type == 2:
+            raw_project_id = data.get("project_id")
+            raw_task_id = data.get("task_id")
+            try:
+                forwarded_project_id = int(raw_project_id) if raw_project_id is not None else None
+                forwarded_task_id = int(raw_task_id) if raw_task_id is not None else None
+            except (TypeError, ValueError):
+                forwarded_project_id = None
+                forwarded_task_id = None
+
         emit_mention_activity(
             access_token=access_token,
             team_id=team_id,
@@ -89,7 +107,6 @@ def register_note_mention_events(socketio):
             ts_mentioned_at=ts_mentioned_at,
             newly_mentioned_user_ids=newly_mentioned_user_ids,
             all_mentioned_user_ids=all_mentioned_user_ids,
-            # `task_id` / `project_id` stay unset for notes; the helper
-            # writes 0 / None respectively, which the activity-handlers
-            # branch treats as "no task/project routing context."
+            task_id=forwarded_task_id,
+            project_id=forwarded_project_id,
         )
