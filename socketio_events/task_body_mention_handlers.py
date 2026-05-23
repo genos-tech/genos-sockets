@@ -7,6 +7,7 @@ from flask import request
 
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.mention_handler import resolve_groups
 from django_request_handlers.main_handler import methodType, http_request_with_token
 
 logger = CustomLogger.setup_logger()
@@ -28,6 +29,18 @@ def register_task_body_mention_events(socketio):
         project_name = data["project_name"]
         ts_mentioned_at = data["ts_mentioned_at"]
         mentioned_user_ids = data["mentioned_user_ids"]
+        # `mentioned_group_ids` is optional — older clients omit it.
+        # Resolve to member user_ids server-side so the group→user
+        # membership stays canonical on the backend (the frontend's
+        # local cache might be stale).
+        mentioned_group_ids = data.get("mentioned_group_ids") or []
+        if mentioned_group_ids:
+            resolved_user_ids = resolve_groups(
+                access_token, set(str(g) for g in mentioned_group_ids)
+            )
+            # Dedupe: a user mentioned both directly AND via group still
+            # only receives one notification.
+            mentioned_user_ids = list({str(u) for u in mentioned_user_ids} | resolved_user_ids)
 
         # Set to '1', but if the comment includes mentions, the activityId and activityType
         # will be updated in the react/frontend side by using mentionedUserIds.
