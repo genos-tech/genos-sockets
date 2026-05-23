@@ -1,0 +1,95 @@
+import sys
+
+sys.path.append("..")
+
+from flask import request
+
+from utils.activity_emitter import emit_mention_activity
+from utils.custom_logger import CustomLogger
+from utils.mention_handler import resolve_groups
+
+logger = CustomLogger.setup_logger()
+
+# Per-note-type `chat_type` namespaces on `ActivityFact.activity_id`.
+# These do NOT appear in any user-facing chat_type column; they exist
+# only so personal/task/chat note mentions don't collide with each other
+# on the PK string. See activity_views.py docstring for the full map.
+NOTE_TYPE_TO_CHAT_TYPE = {
+    1: 6,  # Personal note
+    2: 7,  # Task note
+    3: 8,  # Chat note
+}
+
+NOTE_TYPE_LABELS = {
+    1: "personal note",
+    2: "task note",
+    3: "chat note",
+}
+
+
+def register_note_mention_events(socketio):
+    @socketio.on("note_mention")
+    def handle_note_mention(data):
+        logger.info(f"note_mention: user={request.args.get('userName')}")
+
+        team_id = request.args.get("teamId")
+        connected_user_id = request.args.get("userId")
+        connected_user_name = request.args.get("userName")
+        access_token = request.headers.get("Authorization")
+
+        try:
+            note_type = int(data["note_type"])
+            note_id = int(data["note_id"])
+        except (KeyError, TypeError, ValueError):
+            logger.warning("note_mention: missing or invalid note_type/note_id")
+            return
+
+        chat_type = NOTE_TYPE_TO_CHAT_TYPE.get(note_type)
+        if chat_type is None:
+            logger.warning("note_mention: unknown note_type=%s", note_type)
+            return
+
+        note_title = data.get("note_title") or ""
+        ts_mentioned_at = data.get("ts_mentioned_at") or ""
+
+        newly_mentioned_user_ids = list(data.get("newly_mentioned_user_ids") or [])
+        all_mentioned_user_ids = list(data.get("all_mentioned_user_ids") or [])
+
+        # Same group-resolution safety net as task body — Django has
+        # already done the expansion in the note PUT, but we keep the
+        # path open so a direct socket call still fans out.
+        mentioned_group_ids = data.get("mentioned_group_ids") or []
+        if mentioned_group_ids:
+            resolved_user_ids = resolve_groups(
+                access_token, set(str(g) for g in mentioned_group_ids)
+            )
+            newly_set = {str(u) for u in newly_mentioned_user_ids} | resolved_user_ids
+            all_set = {str(u) for u in all_mentioned_user_ids} | resolved_user_ids
+            newly_mentioned_user_ids = list(newly_set)
+            all_mentioned_user_ids = list(all_set)
+
+        # note_id is the globally-unique PK per note_type table; the
+        # chat_type prefix (6/7/8) is what keeps personal vs task vs
+        # chat note rows from colliding with each other.
+        activity_id = f"1-{chat_type}-{note_id}-0-0"
+        message_unique_key = f"note-{note_type}-{note_id}"
+        first_line_content = f"Mentioned in the {NOTE_TYPE_LABELS[note_type]}: {note_title}"
+
+        emit_mention_activity(
+            access_token=access_token,
+            team_id=team_id,
+            sender_user_id=connected_user_id,
+            sender_user_name=connected_user_name,
+            chat_type=chat_type,
+            chat_id=note_id,
+            chat_name=note_title,
+            activity_id=activity_id,
+            message_unique_key=message_unique_key,
+            first_line_content=first_line_content,
+            ts_mentioned_at=ts_mentioned_at,
+            newly_mentioned_user_ids=newly_mentioned_user_ids,
+            all_mentioned_user_ids=all_mentioned_user_ids,
+            # `task_id` / `project_id` stay unset for notes; the helper
+            # writes 0 / None respectively, which the activity-handlers
+            # branch treats as "no task/project routing context."
+        )
