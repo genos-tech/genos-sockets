@@ -53,6 +53,11 @@ def register_message_events(socketio):
         chat_type = int(data.get("chatType"))
         dm_partner_user_id = data.get("dmPartnerUserId")
         task_id = data.get("taskId")
+        # Human-readable task id ("<project.code>-<n>") forwarded from the
+        # client when the message is task-linked. Lets the activity chip
+        # render the friendly id on the live broadcast without a refetch;
+        # the REST history endpoint computes the same value DB-side.
+        display_id = data.get("displayId")
         task_status = data.get("taskStatus")
         system_user_id = data.get("systemUserId")
         is_private = data.get("isPrivate")
@@ -351,6 +356,7 @@ def register_message_events(socketio):
                     "messageUniqueKey": message_unique_key,
                     "threadMessageUniqueKey": "",
                     "taskId": int(task_id) if task_id else None,
+                    "displayId": display_id or None,
                     "firstLineContent": content_text,
                     "latestReaction": {
                         "emoji": "",

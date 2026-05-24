@@ -42,6 +42,13 @@ def emit_mention_activity(
     task_id=None,
     project_id=None,
     project_name=None,
+    # Optional human-readable task id ("<project.code>-<n>") supplied by the
+    # caller (frontend already has it in scope). The REST history endpoint
+    # computes the same value at read time; surfacing it on the live
+    # broadcast lets the activity chip render the friendly id without
+    # waiting for a refetch. Null/empty falls back to "#<taskId>" via the
+    # frontend `formatTaskDisplayId` util.
+    display_id=None,
 ):
     """Upsert an ActivityFact row and broadcast to newly-mentioned users.
 
@@ -83,6 +90,7 @@ def emit_mention_activity(
         "messageUniqueKey": message_unique_key,
         "threadMessageUniqueKey": "",
         "taskId": int(task_id) if task_id is not None else 0,
+        "displayId": display_id or None,
         "projectId": int(project_id) if project_id is not None else 0,
         "projectName": project_name or "",
         "firstLineContent": first_line_content,
