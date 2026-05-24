@@ -46,6 +46,9 @@ def register_thread_message_events(socketio):
         dest_cg_name = data.get("destCGName")
         dest_cg_id = int(data.get("destCGId"))
         task_id = data.get("taskId")
+        # Human-readable task id ("<project.code>-<n>") forwarded from
+        # the client. See message_handlers for rationale.
+        display_id = data.get("displayId")
         system_user_id = data.get("systemUserId")
         is_private = data.get("isPrivate")
         send_activity = data.get("sendActivity", True)
@@ -728,6 +731,7 @@ def register_thread_message_events(socketio):
                         else f"{dest_cg_id}-{_task_id}-{message_id}"
                     ),
                     "taskId": _task_id,
+                    "displayId": display_id or None,
                     "projectId": int(dest_cg_id),
                     "projectName": dest_cg_name,
                     "firstLineContent": content_text,

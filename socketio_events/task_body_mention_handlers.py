@@ -31,6 +31,10 @@ def register_task_body_mention_events(socketio):
         task_title = data["task_title"]
         project_id = data["project_id"]
         project_name = data["project_name"]
+        # Optional — the client already has the task's displayId in
+        # scope; forwarding it spares the live activity broadcast from
+        # falling back to "#<taskId>" until the next REST refetch.
+        display_id = data.get("display_id")
         ts_mentioned_at = data["ts_mentioned_at"]
 
         # New contract (post-1A/1B): the frontend sends three lists.
@@ -85,4 +89,5 @@ def register_task_body_mention_events(socketio):
             task_id=task_id,
             project_id=project_id,
             project_name=project_name,
+            display_id=display_id,
         )

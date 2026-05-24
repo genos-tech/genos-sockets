@@ -98,6 +98,9 @@ def register_task_comment_reaction_events(socketio):
             "messageUniqueKey": f"{data["project_id"]}-{data["task_id"]}",
             "threadMessageUniqueKey": "",
             "taskId": int(data["task_id"]) if data["task_id"] else None,
+            # Human-readable task id forwarded from the client; see
+            # message_handlers.py for the rationale.
+            "displayId": data.get("display_id") or None,
             "projectId": int(data["project_id"]),
             "projectName": project_name,
             "firstLineContent": generate_first_line(data["comment_body"][0]),

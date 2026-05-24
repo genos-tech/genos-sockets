@@ -83,6 +83,7 @@ def register_note_mention_events(socketio):
         # such parent so we leave them unset.
         forwarded_project_id = None
         forwarded_task_id = None
+        forwarded_display_id = None
         if note_type == 2:
             raw_project_id = data.get("project_id")
             raw_task_id = data.get("task_id")
@@ -92,6 +93,7 @@ def register_note_mention_events(socketio):
             except (TypeError, ValueError):
                 forwarded_project_id = None
                 forwarded_task_id = None
+            forwarded_display_id = data.get("display_id") or None
 
         emit_mention_activity(
             access_token=access_token,
@@ -109,4 +111,5 @@ def register_note_mention_events(socketio):
             all_mentioned_user_ids=all_mentioned_user_ids,
             task_id=forwarded_task_id,
             project_id=forwarded_project_id,
+            display_id=forwarded_display_id,
         )

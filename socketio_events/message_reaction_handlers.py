@@ -324,6 +324,13 @@ def register_message_reaction_events(socketio):
             "messageUniqueKey": message_unique_key,
             "threadMessageUniqueKey": thread_message_unique_key,
             "taskId": updated_message.get("taskId", -1),
+            # Forwarded if the reacted-on message snapshot carries a
+            # `displayId` field. Not stamped yet on EmojiReaction's
+            # `messageSnapshot`, so today this is None and the activity
+            # chip falls back to "#<taskId>" via `formatTaskDisplayId`
+            # until the next REST history refetch hydrates the proper
+            # value.
+            "displayId": updated_message.get("displayId") or None,
             "firstLineContent": generate_first_line(data.get("message_body")[0]),
             "latestReaction": {
                 "emoji": data.get("reaction_emoji"),
