@@ -312,6 +312,7 @@ def register_message_events(socketio):
                     "receiver": receiver,
                     "reactions": [],
                     "taskId": int(task_id) if task_id else None,
+                    "displayId": display_id or None,
                     "taskStatus": task_status if task_status else None,
                     "tsSent": ts_created,
                     "tsUpdated": ts_updated,

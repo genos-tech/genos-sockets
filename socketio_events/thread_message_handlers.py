@@ -156,6 +156,10 @@ def register_thread_message_events(socketio):
                 # 0 — harmless because non-PM bubbles never read it.
                 "taskCommentCount": parent_message.get("taskCommentCount", 0),
                 "taskId": parent_message["taskId"],
+                # Pass through if the PM message endpoint surfaced it;
+                # absent for non-PM endpoints (harmless — chip falls back
+                # to "#<taskId>" via `formatTaskDisplayId`).
+                "displayId": parent_message.get("displayId"),
                 "taskStatus": parent_message["taskStatus"],
                 "project": parent_message["project"],
                 "reactions": parent_message["reactions"],
@@ -674,6 +678,7 @@ def register_thread_message_events(socketio):
                         "sender": sender,
                         "receiver": receiver,
                         "taskId": int(task_id) if task_id else None,
+                        "displayId": display_id or None,
                         "taskStatus": None,
                         # PM bubbles share an IDB key with the parent for
                         # the same task, so this new auto-bubble would
@@ -809,6 +814,9 @@ def register_thread_message_events(socketio):
                             # rationale.
                             "taskCommentCount": parent_message.get("taskCommentCount", 0),
                             "taskId": parent_message["taskId"],
+                            # Forwarded if the PM message endpoint
+                            # populates it; safe-absent for non-PM.
+                            "displayId": parent_message.get("displayId"),
                             "taskStatus": parent_message["taskStatus"],
                             "project": parent_message["project"],
                             "reactions": parent_message["reactions"],
