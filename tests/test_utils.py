@@ -1,4 +1,5 @@
 """Tests for backend utility modules."""
+
 import unittest
 from datetime import datetime, timezone
 
@@ -130,12 +131,91 @@ class TestGenerateFirstLine(unittest.TestCase):
         self.assertEqual(generate_first_line(first_line), "")
 
     def test_malformed_input(self):
+        # No "type" and no "content" — nothing to extract, return empty
+        # so the caller falls back to whatever they show for empty
+        # previews (instead of the old "Failed to generate..." stub).
         result = generate_first_line({"no_content_key": True})
-        self.assertEqual(result, "Failed to generate the first line...")
+        self.assertEqual(result, "")
 
     def test_none_input(self):
         result = generate_first_line(None)
-        self.assertEqual(result, "Failed to generate the first line...")
+        self.assertEqual(result, "")
+
+    def test_image_block_with_name(self):
+        first_line = {
+            "type": "image",
+            "props": {"url": "https://cdn.example.com/img.jpg", "name": "photo.jpg"},
+        }
+        self.assertEqual(generate_first_line(first_line), "Image: photo.jpg")
+
+    def test_image_block_without_name(self):
+        first_line = {"type": "image", "props": {"url": "https://cdn.example.com/img.jpg"}}
+        self.assertEqual(generate_first_line(first_line), "Image")
+
+    def test_file_block_with_name(self):
+        first_line = {
+            "type": "file",
+            "props": {"url": "https://cdn.example.com/doc.pdf", "name": "q3-report.pdf"},
+        }
+        self.assertEqual(generate_first_line(first_line), "File: q3-report.pdf")
+
+    def test_file_block_without_name(self):
+        first_line = {"type": "file", "props": {"url": "https://cdn.example.com/doc.pdf"}}
+        self.assertEqual(generate_first_line(first_line), "File")
+
+    def test_table_block(self):
+        first_line = {"type": "table", "content": {"type": "tableContent", "rows": []}}
+        self.assertEqual(generate_first_line(first_line), "Table")
+
+    def test_divider_block(self):
+        first_line = {"type": "divider"}
+        self.assertEqual(generate_first_line(first_line), "")
+
+    def test_code_block_with_text(self):
+        first_line = {
+            "type": "codeBlock",
+            "props": {"language": "python"},
+            "content": [{"type": "text", "text": "print('hello')"}],
+        }
+        self.assertEqual(generate_first_line(first_line), "print('hello')")
+
+    def test_code_block_empty(self):
+        first_line = {"type": "codeBlock", "props": {"language": "python"}, "content": []}
+        self.assertEqual(generate_first_line(first_line), "Code")
+
+    def test_heading_block(self):
+        # heading carries an inline-content array, same as paragraph.
+        first_line = {
+            "type": "heading",
+            "props": {"level": 1},
+            "content": [{"type": "text", "text": "Big title"}],
+        }
+        self.assertEqual(generate_first_line(first_line), "Big title")
+
+    def test_unknown_block_with_content_extracts_text(self):
+        # Future / unknown block types still degrade gracefully — if
+        # they carry inline content we still pull what we can.
+        first_line = {
+            "type": "futureBlock",
+            "content": [{"type": "text", "text": "still works"}],
+        }
+        self.assertEqual(generate_first_line(first_line), "still works")
+
+    def test_unknown_block_without_content_returns_empty(self):
+        first_line = {"type": "futureBlock", "props": {"foo": "bar"}}
+        self.assertEqual(generate_first_line(first_line), "")
+
+    def test_unknown_inline_type_skipped(self):
+        # Unknown inline types are silently skipped; known siblings
+        # still contribute.
+        first_line = {
+            "content": [
+                {"type": "text", "text": "Hello"},
+                {"type": "futureInline", "data": "ignored"},
+                {"type": "text", "text": "world"},
+            ]
+        }
+        self.assertEqual(generate_first_line(first_line), "Hello world")
 
 
 class TestSanitizeUrl(unittest.TestCase):
@@ -186,9 +266,7 @@ class TestMentionHandler(unittest.TestCase):
         from utils.mention_handler import extractMentionedUsers
 
         handler = extractMentionedUsers()
-        message = [
-            {"content": [{"type": "text", "text": "Hello world"}]}
-        ]
+        message = [{"content": [{"type": "text", "text": "Hello world"}]}]
         handler.extract(message)
         self.assertEqual(handler.mentioned_user_ids, set())
 
