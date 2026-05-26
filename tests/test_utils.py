@@ -108,6 +108,25 @@ class TestGenerateFirstLine(unittest.TestCase):
         }
         self.assertEqual(generate_first_line(first_line), "Hello @john")
 
+    def test_with_mention_group(self):
+        first_line = {
+            "content": [
+                {"type": "text", "text": "Hello"},
+                {"type": "mentionGroup", "props": {"groupName": "engineering"}},
+            ]
+        }
+        self.assertEqual(generate_first_line(first_line), "Hello @engineering")
+
+    def test_mention_group_only(self):
+        # Group-chip-only message — previously fell through to "Message #N"
+        # in the history modal because the chip carries no inline text.
+        first_line = {
+            "content": [
+                {"type": "mentionGroup", "props": {"groupName": "team"}},
+            ]
+        }
+        self.assertEqual(generate_first_line(first_line), "@team")
+
     def test_with_link(self):
         first_line = {
             "content": [
