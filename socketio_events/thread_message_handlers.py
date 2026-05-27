@@ -693,6 +693,11 @@ def register_thread_message_events(socketio):
                         "tsUpdated": ts_updated,
                         "isEdited": is_edited,
                         "isPrivate": is_private,
+                        # Forwarded so the notification router can suppress
+                        # the generic `thread_replies` toast for users who
+                        # will already get the more-specific `mentions`
+                        # toast via the parallel activity push.
+                        "mentionedUserIds": mentioned_user_ids,
                     }
                 else:
                     content = {"chatId": None}
@@ -760,6 +765,11 @@ def register_thread_message_events(socketio):
                     "tsSent": ts_created,
                     "mentionedUserIds": mentioned_user_ids,
                     "isRead": False,
+                    # Surfaced so the notification router can recognize
+                    # bot-narrated PM thread mentions ("New task created
+                    # by @you", "@you moved this task to In Progress")
+                    # and suppress the self-attribution toast.
+                    "systemUserId": system_user_id,
                 }
 
                 send_to = None

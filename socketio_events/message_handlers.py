@@ -319,6 +319,15 @@ def register_message_events(socketio):
                     "isEdited": is_edited,
                     "lastReadMessageId": last_read_message_id,
                     "isPrivate": is_private,
+                    # Mirror the activity broadcast's mention list onto the
+                    # chat payload so the notification router can suppress
+                    # the "chats" intent for recipients who will already get
+                    # the more-specific "mentions" intent on the parallel
+                    # activity push. The activity is only sent when
+                    # `mentioned_user_ids or chat_type == 2`, so the chat
+                    # payload's list is always either the truthful mention
+                    # set or an empty list (no false positives).
+                    "mentionedUserIds": mentioned_user_ids,
                 }
 
                 # Set to '1', but if the message includes mentions, the activityId and activityType
@@ -378,6 +387,19 @@ def register_message_events(socketio):
                     "tsSent": ts_created,
                     "mentionedUserIds": mentioned_user_ids,
                     "isRead": False,
+                    # Surfaced so the notification router can detect a
+                    # PM activity sent by the project's system user
+                    # (every PM message goes out as the system user) and
+                    # drop the redundant "{projectName} mentioned you in
+                    # Project • {projectName}" from the toast title.
+                    "systemUserId": system_user_id,
+                    # PM activities now carry the project pair so the
+                    # frontend's project-image lookup and "Project •
+                    # <name>" subject label work without falling back to
+                    # the bot's (unset) avatar. For DM/GM/MDM these stay
+                    # None — those surfaces don't have a project.
+                    "projectId": int(chat_id) if chat_type == 3 else None,
+                    "projectName": dest_cg_name if chat_type == 3 else None,
                 }
 
                 send_to = _room_for(chat_type, dest_cg_id)
