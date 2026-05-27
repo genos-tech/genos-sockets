@@ -102,6 +102,7 @@ def register_message_events(socketio):
             message_id = None
 
             mentioned_user_ids = []
+            mentioned_via_groups = {}
             last_read_message_id = -1
 
             cfg = CHAT_TYPE_CONFIG.get(chat_type)
@@ -189,7 +190,7 @@ def register_message_events(socketio):
                     last_read_message_id = int(response.get("last_read_message_id", -1))
                     chat_id = dest_cg_id
 
-                    mentioned_user_ids = new_mentions(
+                    mentioned_user_ids, mentioned_via_groups = new_mentions(
                         access_token=access_token,
                         message_body=message_body,
                         post_data={
@@ -230,17 +231,19 @@ def register_message_events(socketio):
                         chat_id = dest_cg_id
                         is_edited = True
 
-                        deleted_user_ids, mentioned_user_ids = update_mentions(
-                            access_token=access_token,
-                            message_body=message_body,
-                            queries={
-                                "team_id": team_id,
-                                "chat_type": chat_type,
-                                "chat_id": chat_id,
-                                "is_thread_binary": 0,
-                                "thread_id": 0,
-                                "message_id": message_id,
-                            },
+                        deleted_user_ids, mentioned_user_ids, mentioned_via_groups = (
+                            update_mentions(
+                                access_token=access_token,
+                                message_body=message_body,
+                                queries={
+                                    "team_id": team_id,
+                                    "chat_type": chat_type,
+                                    "chat_id": chat_id,
+                                    "is_thread_binary": 0,
+                                    "thread_id": 0,
+                                    "message_id": message_id,
+                                },
+                            )
                         )
                     else:
                         logger.error(missing_err)
@@ -386,6 +389,10 @@ def register_message_events(socketio):
                     "reactions": [],
                     "tsSent": ts_created,
                     "mentionedUserIds": mentioned_user_ids,
+                    # Per-user "by group" filter source. Empty `{}` when
+                    # the message had no group mentions. See
+                    # mention_handler._invert_resolved for the shape.
+                    "mentionedViaGroups": mentioned_via_groups,
                     "isRead": False,
                     # Surfaced so the notification router can detect a
                     # PM activity sent by the project's system user
@@ -478,6 +485,7 @@ def register_message_events(socketio):
                         "receiver": receiver["userId"],
                         "reactions": [],
                         "mentioned_user_ids": mentioned_user_ids,
+                        "mentioned_via_groups": mentioned_via_groups,
                     }
 
                     http_request_with_token(

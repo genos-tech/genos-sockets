@@ -50,38 +50,64 @@ class extractMentions:
 extractMentionedUsers = extractMentions
 
 
-def resolve_groups(access_token: str, group_ids: set) -> set:
-    """POST {group_ids: [...]} → flatten the resolver response into a
-    single set of user_ids. Soft-deleted / unknown groups come back with
-    an empty list, so they silently drop out of the fan-out."""
+def resolve_groups(access_token: str, group_ids: set) -> dict:
+    """POST {group_ids: [...]} → return the resolver dict
+    `{group_id_str: [user_id_str, ...]}`. Soft-deleted / unknown groups
+    come back with an empty list, so they silently drop out of the
+    fan-out."""
     if not group_ids:
-        return set()
+        return {}
     response = http_request_with_token(
         access_token=access_token,
         method=methodType.POST,
         url="mention-group/resolve/",
         data={"group_ids": list(group_ids)},
     )
-    resolved = (response or {}).get("resolved") or {}
-    out = set()
-    for member_list in resolved.values():
+    return (response or {}).get("resolved") or {}
+
+
+def _invert_resolved(resolved: dict) -> dict:
+    """Convert `{group_id_str: [user_id_str, ...]}` to
+    `{user_id_str: [group_id_int, ...]}`. Powers the per-user "by group"
+    activity filter — each mentioned user is mapped to the groups that
+    led to their inclusion. Direct @user mentions never appear here.
+
+    Group ids are stored as int so the frontend can compare against
+    `MentionGroup.groupId` (which the REST API returns as a number)
+    without per-render string coercion.
+    """
+    out = {}
+    for gid_str, member_list in resolved.items():
+        try:
+            gid_int = int(gid_str)
+        except (TypeError, ValueError):
+            continue
         for uid in member_list or []:
-            out.add(str(uid))
+            uid_str = str(uid)
+            out.setdefault(uid_str, []).append(gid_int)
     return out
 
 
-def _collect_mentions(access_token: str, body: list) -> list:
+def _collect_mentions(access_token: str, body: list):
     """Run the body extractor + resolve groups + merge + dedupe.
-    Returns the final list of user_ids that should receive notifications."""
+    Returns `(user_ids, mentioned_via_groups)` where:
+      - `user_ids` is the flat list of user_ids that should receive
+        notifications (direct + group-resolved, deduped).
+      - `mentioned_via_groups` is `{user_id_str: [group_id_int, ...]}`
+        for users included via groups. Direct @user mentions are omitted
+        from the map. Empty `{}` when no group mentions in the body.
+    """
     extractor = extractMentions()
     extractor.extract(body)
-    user_ids = set(str(u) for u in extractor.user_ids)
-    user_ids |= resolve_groups(access_token, extractor.group_ids)
-    return list(user_ids)
+    direct_user_ids = set(str(u) for u in extractor.user_ids)
+    resolved = resolve_groups(access_token, extractor.group_ids)
+    mentioned_via_groups = _invert_resolved(resolved)
+    group_user_ids = set(mentioned_via_groups.keys())
+    return list(direct_user_ids | group_user_ids), mentioned_via_groups
 
 
 def new_mentions(access_token: str, message_body: list, post_data: dict):
-    mentioned_user_ids = _collect_mentions(access_token, message_body)
+    mentioned_user_ids, mentioned_via_groups = _collect_mentions(access_token, message_body)
 
     if mentioned_user_ids:
         http_request_with_token(
@@ -99,7 +125,7 @@ def new_mentions(access_token: str, message_body: list, post_data: dict):
             },
         )
 
-    return mentioned_user_ids
+    return mentioned_user_ids, mentioned_via_groups
 
 
 def update_mentions(access_token: str, message_body: list, queries: dict):
@@ -117,7 +143,8 @@ def update_mentions(access_token: str, message_body: list, queries: dict):
         },
     )
 
-    latest_mentioned_users = set(_collect_mentions(access_token, message_body))
+    latest_user_id_list, mentioned_via_groups = _collect_mentions(access_token, message_body)
+    latest_mentioned_users = set(latest_user_id_list)
 
     deleted_user_ids = list(set(last_mentioned_users) - latest_mentioned_users)
     if len(deleted_user_ids) > 0:
@@ -152,11 +179,11 @@ def update_mentions(access_token: str, message_body: list, queries: dict):
                 "mentioned_user_ids": newly_added_user_ids,
             },
         )
-    return deleted_user_ids, newly_added_user_ids
+    return deleted_user_ids, newly_added_user_ids, mentioned_via_groups
 
 
 def new_task_comment_mentions(access_token: str, comment_body: list, post_data: dict):
-    mentioned_user_ids = _collect_mentions(access_token, comment_body)
+    mentioned_user_ids, _mentioned_via_groups = _collect_mentions(access_token, comment_body)
 
     if mentioned_user_ids:
         http_request_with_token(
@@ -187,7 +214,8 @@ def update_task_comment_mentions(access_token: str, comment_body: list, queries:
         },
     )
 
-    latest_mentioned_users = set(_collect_mentions(access_token, comment_body))
+    latest_user_id_list, _mentioned_via_groups = _collect_mentions(access_token, comment_body)
+    latest_mentioned_users = set(latest_user_id_list)
 
     deleted_user_ids = list(set(last_mentioned_users) - latest_mentioned_users)
     if len(deleted_user_ids) > 0:

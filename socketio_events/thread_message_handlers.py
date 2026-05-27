@@ -215,6 +215,7 @@ def register_thread_message_events(socketio):
             ts_updated = get_jst_now_millisec_str()
 
             mentioned_user_ids = []
+            mentioned_via_groups = {}
 
             # Predeclared so PUT branches (which don't fetch a parent)
             # can still safely reference it when building broadcasts —
@@ -295,7 +296,7 @@ def register_thread_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
 
-                        mentioned_user_ids = new_mentions(
+                        mentioned_user_ids, mentioned_via_groups = new_mentions(
                             access_token=access_token,
                             message_body=thread_message_body,
                             post_data={
@@ -341,17 +342,19 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                        deleted_user_ids, mentioned_user_ids = update_mentions(
-                            access_token=access_token,
-                            message_body=thread_message_body,
-                            queries={
-                                "team_id": team_id,
-                                "chat_type": chat_type,
-                                "chat_id": dest_cg_id,
-                                "is_thread_binary": 1,
-                                "thread_id": thread_id,
-                                "message_id": message_id,
-                            },
+                        deleted_user_ids, mentioned_user_ids, mentioned_via_groups = (
+                            update_mentions(
+                                access_token=access_token,
+                                message_body=thread_message_body,
+                                queries={
+                                    "team_id": team_id,
+                                    "chat_type": chat_type,
+                                    "chat_id": dest_cg_id,
+                                    "is_thread_binary": 1,
+                                    "thread_id": thread_id,
+                                    "message_id": message_id,
+                                },
+                            )
                         )
 
                 elif chat_type == 2:
@@ -380,7 +383,7 @@ def register_thread_message_events(socketio):
                         ts_updated = response["ts_updated_at"]
                         message_id = int(response["thread_message_id"])
 
-                        mentioned_user_ids = new_mentions(
+                        mentioned_user_ids, mentioned_via_groups = new_mentions(
                             access_token=access_token,
                             message_body=thread_message_body,
                             post_data={
@@ -426,17 +429,19 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                        deleted_user_ids, mentioned_user_ids = update_mentions(
-                            access_token=access_token,
-                            message_body=thread_message_body,
-                            queries={
-                                "team_id": team_id,
-                                "chat_type": chat_type,
-                                "chat_id": dest_cg_id,
-                                "is_thread_binary": 1,
-                                "thread_id": thread_id,
-                                "message_id": message_id,
-                            },
+                        deleted_user_ids, mentioned_user_ids, mentioned_via_groups = (
+                            update_mentions(
+                                access_token=access_token,
+                                message_body=thread_message_body,
+                                queries={
+                                    "team_id": team_id,
+                                    "chat_type": chat_type,
+                                    "chat_id": dest_cg_id,
+                                    "is_thread_binary": 1,
+                                    "thread_id": thread_id,
+                                    "message_id": message_id,
+                                },
+                            )
                         )
 
                 elif chat_type == 3:
@@ -469,7 +474,7 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         thread_id = int(response["thread_id"])
 
-                        mentioned_user_ids = new_mentions(
+                        mentioned_user_ids, mentioned_via_groups = new_mentions(
                             access_token=access_token,
                             message_body=thread_message_body,
                             post_data={
@@ -515,17 +520,19 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                        deleted_user_ids, mentioned_user_ids = update_mentions(
-                            access_token=access_token,
-                            message_body=thread_message_body,
-                            queries={
-                                "team_id": team_id,
-                                "chat_type": chat_type,
-                                "chat_id": dest_cg_id,
-                                "is_thread_binary": 1,
-                                "thread_id": thread_id,
-                                "message_id": message_id,
-                            },
+                        deleted_user_ids, mentioned_user_ids, mentioned_via_groups = (
+                            update_mentions(
+                                access_token=access_token,
+                                message_body=thread_message_body,
+                                queries={
+                                    "team_id": team_id,
+                                    "chat_type": chat_type,
+                                    "chat_id": dest_cg_id,
+                                    "is_thread_binary": 1,
+                                    "thread_id": thread_id,
+                                    "message_id": message_id,
+                                },
+                            )
                         )
 
                 elif chat_type == 4:
@@ -554,7 +561,7 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         thread_id = int(response["thread_id"])
 
-                        mentioned_user_ids = new_mentions(
+                        mentioned_user_ids, mentioned_via_groups = new_mentions(
                             access_token=access_token,
                             message_body=thread_message_body,
                             post_data={
@@ -599,17 +606,19 @@ def register_thread_message_events(socketio):
                         message_id = int(response["thread_message_id"])
                         is_edited = True
 
-                        deleted_user_ids, mentioned_user_ids = update_mentions(
-                            access_token=access_token,
-                            message_body=thread_message_body,
-                            queries={
-                                "team_id": team_id,
-                                "chat_type": chat_type,
-                                "chat_id": dest_cg_id,
-                                "is_thread_binary": 1,
-                                "thread_id": thread_id,
-                                "message_id": message_id,
-                            },
+                        deleted_user_ids, mentioned_user_ids, mentioned_via_groups = (
+                            update_mentions(
+                                access_token=access_token,
+                                message_body=thread_message_body,
+                                queries={
+                                    "team_id": team_id,
+                                    "chat_type": chat_type,
+                                    "chat_id": dest_cg_id,
+                                    "is_thread_binary": 1,
+                                    "thread_id": thread_id,
+                                    "message_id": message_id,
+                                },
+                            )
                         )
 
                 content_text = ""
@@ -764,6 +773,9 @@ def register_thread_message_events(socketio):
                     "reactions": [],
                     "tsSent": ts_created,
                     "mentionedUserIds": mentioned_user_ids,
+                    # Per-user "by group" filter source. Empty `{}` when
+                    # the thread message had no group mentions.
+                    "mentionedViaGroups": mentioned_via_groups,
                     "isRead": False,
                     # Surfaced so the notification router can recognize
                     # bot-narrated PM thread mentions ("New task created
@@ -893,6 +905,7 @@ def register_thread_message_events(socketio):
                         "receiver": receiver["userId"],
                         "reactions": [],
                         "mentioned_user_ids": mentioned_user_ids,
+                        "mentioned_via_groups": mentioned_via_groups,
                     }
 
                     http_request_with_token(
