@@ -63,6 +63,7 @@ from socketio_events.approve_join_gm_request_handlers import (
 from socketio_events.task_body_mention_handlers import register_task_body_mention_events
 from socketio_events.note_mention_handlers import register_note_mention_events
 from socketio_events.reject_request_handlers import register_reject_request_events
+from socketio_events_v3 import register_v3_events
 
 logger = CustomLogger.setup_logger()
 
@@ -118,6 +119,10 @@ register_approve_join_gm_request_events(socketio)
 register_task_body_mention_events(socketio)
 register_note_mention_events(socketio)
 register_reject_request_events(socketio)
+
+# Unified v3 messaging handlers — registered on the `/v3` namespace so
+# they live parallel to the legacy `/` events without conflict.
+register_v3_events(socketio)
 
 if __name__ == "__main__":
     import os
