@@ -1,26 +1,19 @@
 """
-message.send + message.created broadcast.
+Message mutation events: send / edit / delete.
 
-The flow:
+The common pattern: client emits → handler proxies to the matching v3
+REST endpoint → on success, broadcasts the canonical event to
+`channel:{kind}:{channel_id}` so every subscriber (including the sender)
+gets the same payload the REST endpoint would have returned.
 
-  1. Client emits `message.send` with {channel_id, body, body_text?,
-     parent_id?, metadata?, correlation_id}.
-  2. Handler proxies to `POST /api/v3/channels/{id}/messages/`. Django
-     allocates the seq+id under a row-level lock, returns the serialized
-     Message (matching the `MessageSerializer` wire shape).
-  3. Handler broadcasts `message.created` to `channel:{kind}:{id}` with
-     the same payload. The sender's own session also receives the
-     broadcast (they're in the room), which the FE uses to confirm the
-     optimistic send.
-  4. Handler returns `ok_ack(data=<message>)` to the original client.
+Broadcasts always echo back the originating `correlation_id` so the
+FE can match server-confirmed events to its pending-mutation map and
+collapse optimistic UI rows.
 
 Errors: validation failures return `err_ack("VALIDATION_FAILED")`;
 Django errors propagate as `BackendError → err_ack("BACKEND_ERROR")`
 via the `with_ack` decorator. The broadcast is skipped on any error
 so half-written state never reaches subscribers.
-
-`message.updated` (edit) and `message.deleted` ship in a follow-up
-commit alongside their REST counterparts (PATCH/DELETE message detail).
 """
 
 from flask import request
@@ -34,7 +27,7 @@ from socketio_events_v3._helpers import (
     room_for_channel,
     with_ack,
 )
-from socketio_events_v3._http import django_call, post
+from socketio_events_v3._http import django_call, delete, patch, post
 
 
 def register_message_events(socketio, namespace):
@@ -106,3 +99,122 @@ def register_message_events(socketio, namespace):
             f"channel={channel_id} msg={message.get('id')} corr={corr}"
         )
         return ok_ack(data=message, correlation_id=corr)
+
+    @socketio.on("message.edit", namespace=namespace)
+    @with_ack("message.edit")
+    def handle_message_edit(payload):
+        """Edit a message body. Proxies to `PATCH /api/v3/messages/{id}/`
+        and broadcasts `message.updated` to the channel room.
+
+        Payload: {message_id, body, body_text?, correlation_id}.
+
+        Authorization (sender-only) is enforced by Django; a non-sender
+        gets a 403 from the REST endpoint, which surfaces as
+        `err_ack("BACKEND_ERROR", "403: ...")` via `with_ack`.
+        """
+        corr = ensure_correlation_id(payload)
+        message_id = payload.get("message_id")
+        body = payload.get("body")
+        body_text = payload.get("body_text") or ""
+
+        if not message_id:
+            return err_ack(
+                "VALIDATION_FAILED",
+                "message_id is required.",
+                correlation_id=corr,
+            )
+        if body is None or not isinstance(body, list):
+            return err_ack(
+                "VALIDATION_FAILED",
+                "body must be a non-empty list of blocks.",
+                correlation_id=corr,
+            )
+
+        access_token = request.headers.get("Authorization")
+        if not access_token:
+            return err_ack(
+                "UNAUTHENTICATED",
+                "Missing access token.",
+                correlation_id=corr,
+            )
+
+        updated = django_call(
+            access_token=access_token,
+            method=patch,
+            url=f"api/v3/messages/{message_id}/",
+            data={"body": body, "body_text": body_text},
+        )
+
+        kind = updated.get("channelKind")
+        cid = updated.get("channelId")
+        emit(
+            "message.updated",
+            {**updated, "correlation_id": corr},
+            to=room_for_channel(kind, cid),
+            namespace=namespace,
+        )
+
+        logger.info(
+            f"v3 message.edit ok user={request.args.get('userId')} "
+            f"msg={message_id} corr={corr}"
+        )
+        return ok_ack(data=updated, correlation_id=corr)
+
+    @socketio.on("message.delete", namespace=namespace)
+    @with_ack("message.delete")
+    def handle_message_delete(payload):
+        """Soft-delete a message. Proxies to `DELETE /api/v3/messages/{id}/`
+        and broadcasts `message.deleted` to the channel room.
+
+        Payload: {message_id, channel_id, channel_kind, correlation_id}.
+
+        `channel_id` and `channel_kind` are passed by the client because
+        Django returns 204 No Content on success — we have no payload to
+        derive the room name from. The FE already knows the channel
+        context since it's deleting a message that's on screen.
+
+        Authorization (sender or owner) is enforced by Django.
+        """
+        corr = ensure_correlation_id(payload)
+        message_id = payload.get("message_id")
+        channel_id = payload.get("channel_id")
+        channel_kind = payload.get("channel_kind")
+
+        if not message_id or not channel_id or channel_kind is None:
+            return err_ack(
+                "VALIDATION_FAILED",
+                "message_id, channel_id, and channel_kind are required.",
+                correlation_id=corr,
+            )
+
+        access_token = request.headers.get("Authorization")
+        if not access_token:
+            return err_ack(
+                "UNAUTHENTICATED",
+                "Missing access token.",
+                correlation_id=corr,
+            )
+
+        django_call(
+            access_token=access_token,
+            method=delete,
+            url=f"api/v3/messages/{message_id}/",
+        )
+
+        emit(
+            "message.deleted",
+            {
+                "id": message_id,
+                "channelId": channel_id,
+                "channelKind": channel_kind,
+                "correlation_id": corr,
+            },
+            to=room_for_channel(channel_kind, channel_id),
+            namespace=namespace,
+        )
+
+        logger.info(
+            f"v3 message.delete ok user={request.args.get('userId')} "
+            f"msg={message_id} corr={corr}"
+        )
+        return ok_ack(correlation_id=corr)

@@ -79,38 +79,27 @@ def django_call(
         "Content-Type": "application/json",
     }
 
+    # We dispatch by HTTP verb string rather than the legacy `methodType`
+    # enum because the enum doesn't include PATCH (the v3 REST surface
+    # uses PATCH for message edit). Callers pass `get`/`post`/`put`/
+    # `delete`/`patch` which are plain string constants re-exported below.
+    verb = method.value if hasattr(method, "value") else str(method).upper()
     try:
-        match method:
-            case methodType.GET:
-                response = _session.get(
-                    full_url, params=queries or {}, headers=headers, timeout=DEFAULT_TIMEOUT
-                )
-            case methodType.POST:
-                response = _session.post(
-                    full_url,
-                    json=data or {},
-                    params=queries or {},
-                    headers=headers,
-                    timeout=DEFAULT_TIMEOUT,
-                )
-            case methodType.PUT:
-                response = _session.put(
-                    full_url,
-                    json=data or {},
-                    params=queries or {},
-                    headers=headers,
-                    timeout=DEFAULT_TIMEOUT,
-                )
-            case methodType.DELETE:
-                response = _session.delete(
-                    full_url,
-                    json=data or {},
-                    params=queries or {},
-                    headers=headers,
-                    timeout=DEFAULT_TIMEOUT,
-                )
-            case _:
-                raise BackendError(f"Unsupported method: {method}")
+        if verb == "GET":
+            response = _session.get(
+                full_url, params=queries or {}, headers=headers, timeout=DEFAULT_TIMEOUT
+            )
+        elif verb in {"POST", "PUT", "PATCH", "DELETE"}:
+            response = _session.request(
+                verb,
+                full_url,
+                json=data or {},
+                params=queries or {},
+                headers=headers,
+                timeout=DEFAULT_TIMEOUT,
+            )
+        else:
+            raise BackendError(f"Unsupported method: {method}")
     except requests.exceptions.RequestException as e:
         # Network-level failure (timeout, DNS, connection refused).
         logger.warning(f"v3 django_call network error {method.value} {full_url}: {e}")
@@ -126,7 +115,12 @@ def django_call(
         msg = body.get("error") or body.get("detail") or f"HTTP {response.status_code}"
         raise BackendError(f"{response.status_code}: {msg}")
 
-    # 2xx — parse and return.
+    # 204 No Content and other empty 2xx responses are valid — DELETE
+    # endpoints return them. Treat as success with no body.
+    if response.status_code == 204 or not response.content:
+        return None
+
+    # 2xx with a body — parse JSON.
     try:
         payload = response.json()
     except ValueError as e:
@@ -141,8 +135,24 @@ def django_call(
     return payload
 
 
-# Convenience re-exports so handlers only import from one place.
-get = methodType.GET
-post = methodType.POST
-put = methodType.PUT
-delete = methodType.DELETE
+# Convenience constants so handlers only import from one place. These
+# are plain strings (not methodType — see the dispatch comment in
+# `django_call` for why) so we can add PATCH alongside the four verbs
+# the legacy enum knows about.
+class _Verb:
+    """String-valued sentinel; `.value` matches `methodType.X.value`."""
+
+    __slots__ = ("value",)
+
+    def __init__(self, v):
+        self.value = v
+
+    def __repr__(self):
+        return f"<verb:{self.value}>"
+
+
+get = _Verb("GET")
+post = _Verb("POST")
+put = _Verb("PUT")
+patch = _Verb("PATCH")
+delete = _Verb("DELETE")
