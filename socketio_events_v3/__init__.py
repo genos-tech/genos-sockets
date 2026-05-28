@@ -39,10 +39,12 @@ The rest of the event catalog ships in follow-up commits on top of this
 scaffold.
 """
 
+from socketio_events_v3.channel_handlers import register_channel_events
 from socketio_events_v3.connect_handlers import register_connect_events
 from socketio_events_v3.message_handlers import register_message_events
 from socketio_events_v3.reaction_handlers import register_reaction_events
 from socketio_events_v3.read_handlers import register_read_events
+from socketio_events_v3.resync_handlers import register_resync_events
 from socketio_events_v3.subscribe_handlers import register_subscribe_events
 
 V3_NAMESPACE = "/v3"
@@ -56,6 +58,8 @@ def register_v3_events(socketio):
     """
     register_connect_events(socketio, V3_NAMESPACE)
     register_subscribe_events(socketio, V3_NAMESPACE)
+    register_channel_events(socketio, V3_NAMESPACE)
     register_message_events(socketio, V3_NAMESPACE)
     register_reaction_events(socketio, V3_NAMESPACE)
     register_read_events(socketio, V3_NAMESPACE)
+    register_resync_events(socketio, V3_NAMESPACE)
