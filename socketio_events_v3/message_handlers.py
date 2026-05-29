@@ -27,7 +27,8 @@ from socketio_events_v3._helpers import (
     room_for_channel,
     with_ack,
 )
-from socketio_events_v3._http import django_call, delete, patch, post
+from socketio_events_v3._helpers import BackendError
+from socketio_events_v3._http import delete, django_call, get, patch, post
 
 
 def register_message_events(socketio, namespace):
@@ -93,6 +94,34 @@ def register_message_events(socketio, namespace):
             to=room_for_channel(kind, channel_id),
             namespace=namespace,
         )
+
+        # If this was a thread reply, the Django write atomically bumped
+        # the parent's `reply_count`. Without a corresponding broadcast,
+        # every OTHER viewer of the parent's channel keeps showing the
+        # stale count until their next `?since=` delta sync. Fetch the
+        # parent now and emit `message.updated` so the chip refreshes
+        # live. Failures here are non-fatal — the new reply itself was
+        # broadcast successfully above, and the stale-count gap closes
+        # on the next sync anyway.
+        if parent_id:
+            try:
+                parent = django_call(
+                    access_token=access_token,
+                    method=get,
+                    url=f"api/v3/messages/{parent_id}/",
+                )
+                if parent:
+                    emit(
+                        "message.updated",
+                        {**parent, "correlation_id": corr},
+                        to=room_for_channel(kind, channel_id),
+                        namespace=namespace,
+                    )
+            except BackendError as e:
+                logger.warning(
+                    f"v3 message.send parent-update broadcast failed "
+                    f"parent={parent_id} corr={corr} err={e}"
+                )
 
         logger.info(
             f"v3 message.send ok user={request.args.get('userId')} "
