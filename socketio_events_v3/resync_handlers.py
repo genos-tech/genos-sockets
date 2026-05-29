@@ -15,31 +15,50 @@ Protocol:
         "correlation_id": "<str>"
       }
 
-  Handler calls, for each channel_id:
-      GET /api/v3/channels/{id}/messages/?since=<since>
+  Handler calls, for each channel_id, BOTH:
+      GET /api/v3/channels/{id}/messages/?since=<since>   (top-level)
+      GET /api/v3/channels/{id}/threads/?since=<since>    (thread replies)
+
+  And merges them into a single envelope per channel.
 
   Returns:
       ok_ack(data={
         "channels": [
           {
             "channel_id": "<uuid>",
-            "envelope": <DeltaEnvelope>    // {server_time, messages, deletes, ...}
+            "envelope": {
+              "server_time": "<iso>",      // earlier of the two server_times
+              "force_full_reload": <bool>, // OR of the two endpoint signals
+              "data": {
+                "messages": [<top-level Message>, ...],
+                "thread_messages": [<reply Message>, ...],
+                "deletes": [<message_uuid>, ...]
+              }
+            }
           },
           ...
-        ]
+        ],
+        "errors": [{ "channel_id": "<uuid>", "error": "<str>" }]
       })
 
-The client applies each envelope to its IDB like a normal delta sync,
-then stores the max `server_time` across all envelopes as its new
-checkpoint.
+Why the EARLIER server_time for the envelope: the `/messages/` and
+`/threads/` calls are sequential, so they capture different points in
+time. If a top-level message is created between the two calls, it
+might be returned by neither (the `/messages/` call's since-window
+already passed). Using the earlier server_time as the next-sync
+watermark means we'll re-fetch a small overlap window on the next
+sync — the store-level upsert is idempotent so dupes are harmless, but
+the alternative (using the later time) risks SKIPPING that interleaved
+write entirely.
 
-Future extensions (not in this commit):
-  - Include thread-delta + reaction-changed sub-deltas in each envelope.
-  - Bound the result size: if `total messages > N`, set
-    `force_full_reload=true` on the channel and let the client drop
-    its IDB for that channel before applying.
-  - Cap the `channel_ids` list length (e.g. 200) to avoid a malicious
-    client requesting a giant batch.
+The client applies each envelope to its IDB like a normal delta sync,
+then advances BOTH per-channel checkpoints (`v3:msgs:<id>` and
+`v3:thrd:<id>`) to `envelope.server_time` so subsequent `syncChannel`
+calls fetch only newer rows.
+
+Per-channel failures become an entry in `errors` rather than killing
+the whole batch — one stale/deleted channel id shouldn't block resync
+for the rest.
 """
 
 from flask import request
@@ -55,6 +74,56 @@ from socketio_events_v3._helpers import (
 from socketio_events_v3._http import django_call, get
 
 MAX_CHANNELS_PER_RESYNC = 200
+
+
+def _earlier(ts_a, ts_b):
+    """Pick the lexicographically smaller ISO 8601 timestamp.
+
+    `server_time` is always an ISO string from DRF, so a string compare
+    is a valid temporal compare for the same timezone (always UTC `Z`
+    here). Safer than parsing into datetimes (avoids tz-aware vs naive
+    drift, no datetime allocation in a hot path).
+    """
+    if not ts_a:
+        return ts_b
+    if not ts_b:
+        return ts_a
+    return ts_a if ts_a < ts_b else ts_b
+
+
+def _merge_envelope_per_channel(messages_env, threads_env):
+    """Combine the two endpoint envelopes for one channel into a single
+    resync envelope. Returns the dict the client unpacks in
+    `applyResyncBatch`.
+
+    - `server_time`: earlier of the two (see module docstring).
+    - `force_full_reload`: OR of the two. Forcing a full reload on
+      EITHER stream blows away the whole channel locally, which is
+      what we want — a stale top-level checkpoint usually means the
+      thread checkpoint is stale too.
+    - `data.messages` / `data.thread_messages`: pass-through from the
+      respective endpoint payloads.
+    - `data.deletes`: union of any reported by either endpoint. The
+      current backend always returns empty here; the union is
+      future-proofing for when purge / GDPR scrubbing populates it.
+    """
+    m_data = (messages_env or {}).get("data") or {}
+    t_data = (threads_env or {}).get("data") or {}
+    return {
+        "server_time": _earlier(
+            (messages_env or {}).get("server_time"),
+            (threads_env or {}).get("server_time"),
+        ),
+        "force_full_reload": bool(
+            (messages_env or {}).get("force_full_reload")
+            or (threads_env or {}).get("force_full_reload")
+        ),
+        "data": {
+            "messages": m_data.get("messages") or [],
+            "thread_messages": t_data.get("messages") or [],
+            "deletes": list({*(m_data.get("deletes") or []), *(t_data.get("deletes") or [])}),
+        },
+    }
 
 
 def register_resync_events(socketio, namespace):
@@ -95,16 +164,23 @@ def register_resync_events(socketio, namespace):
         queries = {"since": since} if since else {}
         for channel_id in channel_ids:
             try:
-                envelope = django_call(
+                messages_env = django_call(
                     access_token=access_token,
                     method=get,
                     url=f"api/v3/channels/{channel_id}/messages/",
                     queries=queries,
                 )
+                threads_env = django_call(
+                    access_token=access_token,
+                    method=get,
+                    url=f"api/v3/channels/{channel_id}/threads/",
+                    queries=queries,
+                )
+                envelope = _merge_envelope_per_channel(messages_env, threads_env)
                 results.append({"channel_id": channel_id, "envelope": envelope})
             except BackendError as e:
                 logger.warning(
-                    f"v3 resync partial failure channel={channel_id} err={e} " f"corr={corr}"
+                    f"v3 resync partial failure channel={channel_id} err={e} corr={corr}"
                 )
                 errors.append({"channel_id": channel_id, "error": str(e)})
 
