@@ -195,12 +195,20 @@ def register_message_events(socketio, namespace):
         """Soft-delete a message. Proxies to `DELETE /api/v3/messages/{id}/`
         and broadcasts `message.deleted` to the channel room.
 
-        Payload: {message_id, channel_id, channel_kind, correlation_id}.
+        Payload: {message_id, channel_id, channel_kind, parent_id?, correlation_id}.
 
         `channel_id` and `channel_kind` are passed by the client because
         Django returns 204 No Content on success — we have no payload to
         derive the room name from. The FE already knows the channel
         context since it's deleting a message that's on screen.
+
+        `parent_id` is optional and ONLY set when the message being
+        deleted is a thread reply. When present, after the deletion
+        succeeds (which atomically decrements `parent.reply_count` on
+        the Django side), we fetch the fresh parent and broadcast
+        `message.updated` so other viewers' reply-count chips update
+        live instead of waiting for the next delta sync. Symmetric to
+        the send-path handling above.
 
         Authorization (sender or owner) is enforced by Django.
         """
@@ -208,6 +216,7 @@ def register_message_events(socketio, namespace):
         message_id = payload.get("message_id")
         channel_id = payload.get("channel_id")
         channel_kind = payload.get("channel_kind")
+        parent_id = payload.get("parent_id")  # optional, thread reply only
 
         if not message_id or not channel_id or channel_kind is None:
             return err_ack(
@@ -241,6 +250,30 @@ def register_message_events(socketio, namespace):
             to=room_for_channel(channel_kind, channel_id),
             namespace=namespace,
         )
+
+        # Live-update the parent's reply_count chip if this was a thread
+        # reply. Same defense-in-depth as the send-path: failures here
+        # are non-fatal — the message.deleted broadcast above already
+        # landed, and the stale-count gap closes on the next delta sync.
+        if parent_id:
+            try:
+                parent = django_call(
+                    access_token=access_token,
+                    method=get,
+                    url=f"api/v3/messages/{parent_id}/",
+                )
+                if parent:
+                    emit(
+                        "message.updated",
+                        {**parent, "correlation_id": corr},
+                        to=room_for_channel(channel_kind, channel_id),
+                        namespace=namespace,
+                    )
+            except BackendError as e:
+                logger.warning(
+                    f"v3 message.delete parent-update broadcast failed "
+                    f"parent={parent_id} corr={corr} err={e}"
+                )
 
         logger.info(
             f"v3 message.delete ok user={request.args.get('userId')} "
