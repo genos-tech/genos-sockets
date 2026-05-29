@@ -1,0 +1,389 @@
+"""Tests for the v3 SocketIO namespace.
+
+Coverage targets the structural invariants from the rewrite plan:
+  1. Every client→server emit returns a well-formed ack envelope
+     ({ok, code?, message?, data?, correlation_id?}). Silent failures
+     are structurally impossible.
+  2. `correlation_id` is echoed on every broadcast derived from a
+     client emit, so a single message's lifecycle is grep-able.
+  3. Broadcasts target the right room (`channel:{kind}:{id}`,
+     `user:{user_id}`, `team:{team_id}`).
+  4. Validation rejects malformed payloads with `VALIDATION_FAILED`.
+  5. Missing auth returns `UNAUTHENTICATED`.
+  6. `BackendError` from the Django HTTP shim becomes
+     `BACKEND_ERROR` — never a silent success.
+  7. Reconnect with `?since=<ts>` triggers a `resync.batch` per channel
+     when there is data to replay.
+
+These tests run independently from the legacy `/` namespace tests in
+`test_socketio_events.py` so a regression in either side fails its own
+suite first.
+"""
+
+import os
+import sys
+import unittest
+from unittest.mock import patch
+
+from flask import Flask
+from flask_socketio import SocketIO
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+
+# ---- Test harness ----------------------------------------------------------
+
+
+def _create_test_app():
+    """Build a minimal Flask + SocketIO app with the v3 namespace
+    registered. Mirrors the legacy test harness in
+    `test_socketio_events.py:_create_test_app`."""
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = "test-secret"
+    app.config["TESTING"] = True
+    sio = SocketIO(app, cors_allowed_origins="*")
+    from socketio_events_v3 import register_v3_events
+
+    register_v3_events(sio)
+    return app, sio
+
+
+def _v3_connect(sio, app, query="userId=u1&teamId=t1", token="Bearer tok"):
+    """Open a v3 namespace client connection. Returns the test client.
+    The default mocks `django_call` so the connect handler's channel-list
+    fetch returns an empty list — most tests don't need to model the
+    connect's channel auto-join."""
+    return sio.test_client(
+        app,
+        namespace="/v3",
+        query_string=query,
+        headers={"Authorization": token} if token else None,
+    )
+
+
+def _last_ack(client):
+    """Pull the last ack callback's payload from the test client.
+
+    Flask-SocketIO's test client returns acks via `emit(..., callback=...)`,
+    but the test client's `emit(..., callback=True)` collects them via
+    `get_received()`. We use `client.emit(name, payload, namespace='/v3',
+    callback=True)` and then pull the ack from `client.get_received()` —
+    they come back as `{'name': 'callback', 'args': [ack_dict]}`.
+    """
+    received = client.get_received(namespace="/v3")
+    callbacks = [m for m in received if m.get("name") == "callback"]
+    return callbacks[-1]["args"][0] if callbacks else None
+
+
+# ---- Ack envelope structure ------------------------------------------------
+
+
+class TestAckEnvelope(unittest.TestCase):
+    """Every handler must return a {ok, ...} dict — never None, never raise."""
+
+    def setUp(self):
+        self.app, self.sio = _create_test_app()
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_validation_failed_returns_structured_err(self, mock_call):
+        # connect: empty channel list so we skip the auto-resync path.
+        mock_call.return_value = {"channels": []}
+        client = _v3_connect(self.sio, self.app)
+        self.assertTrue(client.is_connected("/v3"))
+
+        # Subscribe without channel_id → VALIDATION_FAILED.
+        ack = client.emit(
+            "channel.subscribe",
+            {"correlation_id": "abc-123"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertIsInstance(ack, dict)
+        self.assertFalse(ack["ok"])
+        self.assertEqual(ack["code"], "VALIDATION_FAILED")
+        self.assertEqual(ack["correlation_id"], "abc-123")
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
+    def test_correlation_id_auto_generated_when_omitted(self, mock_msg_call, mock_connect_call):
+        mock_connect_call.return_value = {"channels": []}
+        client = _v3_connect(self.sio, self.app)
+        # message.send without channel_id → VALIDATION_FAILED.
+        ack = client.emit(
+            "message.send",
+            {"body": [{"type": "p"}]},  # missing channel_id
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertFalse(ack["ok"])
+        self.assertEqual(ack["code"], "VALIDATION_FAILED")
+        # Even without a client-supplied correlation_id, one is auto-
+        # generated and echoed back so the FE can track the failure.
+        self.assertIn("correlation_id", ack)
+        self.assertTrue(ack["correlation_id"])  # truthy
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
+    def test_backend_error_becomes_structured_ack(self, mock_msg_call, mock_connect_call):
+        from socketio_events_v3._helpers import BackendError
+
+        mock_connect_call.return_value = {"channels": []}
+        # Django barfs on the message POST → BackendError → BACKEND_ERROR ack.
+        mock_msg_call.side_effect = BackendError("500: boom")
+
+        client = _v3_connect(self.sio, self.app)
+        ack = client.emit(
+            "message.send",
+            {
+                "channel_id": "c-1",
+                "body": [{"type": "p"}],
+                "correlation_id": "send-1",
+            },
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertFalse(ack["ok"])
+        self.assertEqual(ack["code"], "BACKEND_ERROR")
+        self.assertIn("boom", ack["message"])
+        self.assertEqual(ack["correlation_id"], "send-1")
+        client.disconnect(namespace="/v3")
+
+
+# ---- Correlation echo on broadcast -----------------------------------------
+
+
+class TestCorrelationIdEcho(unittest.TestCase):
+    """`correlation_id` from a client emit must echo back on every server
+    broadcast derived from that emit — that's how the FE links broadcast
+    payloads to its pending-mutation map to collapse optimistic UI."""
+
+    def setUp(self):
+        self.app, self.sio = _create_test_app()
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
+    def test_message_send_broadcast_carries_correlation_id(self, mock_msg_call, mock_connect_call):
+        # connect: pretend the user is a member of channel c-1 with kind=2.
+        mock_connect_call.return_value = {"channels": [{"id": "c-1", "kind": 2}]}
+        # message.send happy path: Django returns the created message.
+        mock_msg_call.return_value = {
+            "id": "m-1",
+            "channelKind": 2,
+            "channelId": "c-1",
+        }
+        client = _v3_connect(self.sio, self.app)
+
+        ack = client.emit(
+            "message.send",
+            {
+                "channel_id": "c-1",
+                "body": [{"type": "p"}],
+                "correlation_id": "send-7",
+            },
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+        self.assertEqual(ack["correlation_id"], "send-7")
+
+        # The broadcast lands back on the same connection (creator's own
+        # session is in the room). Find the message.created event.
+        received = client.get_received(namespace="/v3")
+        broadcasts = [m for m in received if m["name"] == "message.created"]
+        self.assertEqual(len(broadcasts), 1)
+        self.assertEqual(broadcasts[0]["args"][0]["correlation_id"], "send-7")
+        client.disconnect(namespace="/v3")
+
+
+# ---- Auth gate -------------------------------------------------------------
+
+
+class TestAuthGate(unittest.TestCase):
+    """Connect must reject empty / missing tokens. Mutation events must
+    reject sessions whose connect-time auth was already lost (defense in
+    depth — Django REST is still the authoritative authz layer)."""
+
+    def setUp(self):
+        self.app, self.sio = _create_test_app()
+
+    def test_connect_rejects_missing_token(self):
+        client = self.sio.test_client(
+            self.app,
+            namespace="/v3",
+            query_string="userId=u1&teamId=t1",
+            # No Authorization header.
+        )
+        self.assertFalse(client.is_connected("/v3"))
+
+    def test_connect_rejects_missing_user_id(self):
+        client = self.sio.test_client(
+            self.app,
+            namespace="/v3",
+            query_string="teamId=t1",  # no userId
+            headers={"Authorization": "Bearer tok"},
+        )
+        self.assertFalse(client.is_connected("/v3"))
+
+
+# ---- Reconnect resync ------------------------------------------------------
+
+
+class TestReconnectResync(unittest.TestCase):
+    """When a client reconnects with `?since=<ts>`, the server replays
+    missed events per channel as `resync.batch` envelopes."""
+
+    def setUp(self):
+        self.app, self.sio = _create_test_app()
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_no_since_no_replay(self, mock_call):
+        # Default: no `?since=` query param → no replay calls.
+        mock_call.return_value = {"channels": [{"id": "c-1", "kind": 2}]}
+        client = _v3_connect(self.sio, self.app)
+        received = client.get_received(namespace="/v3")
+        batches = [m for m in received if m["name"] == "resync.batch"]
+        self.assertEqual(len(batches), 0)
+        # Only the channel-list fetch was called (not the delta fetches).
+        self.assertEqual(mock_call.call_count, 1)
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_since_with_data_emits_batch(self, mock_call):
+        # 3 calls: channel list + messages delta + threads delta.
+        mock_call.side_effect = [
+            {"channels": [{"id": "c-1", "kind": 2}]},
+            {
+                "server_time": "2026-05-29T10:00:00Z",
+                "data": {"messages": [{"id": "m-1"}], "deletes": []},
+            },
+            {
+                "server_time": "2026-05-29T10:00:01Z",
+                "data": {"messages": [], "deletes": []},
+            },
+        ]
+        client = _v3_connect(
+            self.sio,
+            self.app,
+            query="userId=u1&teamId=t1&since=2026-05-29T09:00:00Z",
+        )
+        received = client.get_received(namespace="/v3")
+        batches = [m for m in received if m["name"] == "resync.batch"]
+        self.assertEqual(len(batches), 1)
+        batch = batches[0]["args"][0]
+        self.assertEqual(batch["channel_id"], "c-1")
+        self.assertEqual(batch["envelope"]["data"]["messages"], [{"id": "m-1"}])
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_since_with_no_data_emits_nothing(self, mock_call):
+        # Channel known but no events since the watermark → skip the emit
+        # (saves one no-op event per channel per reconnect).
+        mock_call.side_effect = [
+            {"channels": [{"id": "c-1", "kind": 2}]},
+            {
+                "server_time": "2026-05-29T10:00:00Z",
+                "data": {"messages": [], "deletes": []},
+            },
+            {
+                "server_time": "2026-05-29T10:00:01Z",
+                "data": {"messages": [], "deletes": []},
+            },
+        ]
+        client = _v3_connect(
+            self.sio,
+            self.app,
+            query="userId=u1&teamId=t1&since=2026-05-29T09:00:00Z",
+        )
+        received = client.get_received(namespace="/v3")
+        batches = [m for m in received if m["name"] == "resync.batch"]
+        self.assertEqual(len(batches), 0)
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_since_per_channel_failure_emits_resync_error(self, mock_call):
+        from socketio_events_v3._helpers import BackendError
+
+        # 2 channels; the second's messages delta fetch fails.
+        mock_call.side_effect = [
+            {
+                "channels": [
+                    {"id": "c-1", "kind": 2},
+                    {"id": "c-2", "kind": 2},
+                ]
+            },
+            # c-1: messages + threads succeed with non-empty data.
+            {
+                "server_time": "2026-05-29T10:00:00Z",
+                "data": {"messages": [{"id": "m-1"}], "deletes": []},
+            },
+            {
+                "server_time": "2026-05-29T10:00:01Z",
+                "data": {"messages": [], "deletes": []},
+            },
+            # c-2: messages delta raises → handler logs + emits resync.error,
+            # then continues to the next channel.
+            BackendError("500: c-2 broke"),
+        ]
+        client = _v3_connect(
+            self.sio,
+            self.app,
+            query="userId=u1&teamId=t1&since=2026-05-29T09:00:00Z",
+        )
+        received = client.get_received(namespace="/v3")
+        batches = [m for m in received if m["name"] == "resync.batch"]
+        errors = [m for m in received if m["name"] == "resync.error"]
+        self.assertEqual(len(batches), 1)
+        self.assertEqual(batches[0]["args"][0]["channel_id"], "c-1")
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["args"][0]["channel_id"], "c-2")
+        client.disconnect(namespace="/v3")
+
+
+# ---- Presence / typing (no ack, hint-only) ---------------------------------
+
+
+class TestPresenceTyping(unittest.TestCase):
+    """`typing` and `presence.ping` are fire-and-forget hint events with
+    no ack and no Django roundtrip. Their job is to broadcast to the
+    right room."""
+
+    def setUp(self):
+        self.app, self.sio = _create_test_app()
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_typing_no_ack(self, mock_call):
+        mock_call.return_value = {"channels": []}
+        client = _v3_connect(self.sio, self.app)
+        # No callback=True — typing is fire-and-forget. The test just
+        # verifies the handler doesn't crash and the connection stays up.
+        client.emit(
+            "typing",
+            {"channel_id": "c-1", "channel_kind": 2},
+            namespace="/v3",
+        )
+        self.assertTrue(client.is_connected("/v3"))
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_typing_drops_silently_on_invalid_payload(self, mock_call):
+        mock_call.return_value = {"channels": []}
+        client = _v3_connect(self.sio, self.app)
+        # Missing channel_id — handler drops the emit without acking or
+        # emitting an error event. The connection stays up.
+        client.emit("typing", {}, namespace="/v3")
+        self.assertTrue(client.is_connected("/v3"))
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_presence_ping_no_ack(self, mock_call):
+        mock_call.return_value = {"channels": []}
+        client = _v3_connect(self.sio, self.app)
+        client.emit("presence.ping", {}, namespace="/v3")
+        self.assertTrue(client.is_connected("/v3"))
+        client.disconnect(namespace="/v3")
+
+
+if __name__ == "__main__":
+    unittest.main()

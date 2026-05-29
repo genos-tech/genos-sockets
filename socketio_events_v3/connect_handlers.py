@@ -11,11 +11,10 @@ When a client opens a `/v3` socket connection, this handler:
      each channel room (`channel:{kind}:{id}`) so the client receives
      real-time message/reaction events for every channel they're a
      member of without having to manually `channel.subscribe` to each.
-
-Reconnect resync (replaying events since `?since=`) is deferred to a
-follow-up commit — the framework needs the full event catalog in place
-before we can replay it. For now, clients fetch the delta via REST after
-reconnect, then the live stream picks up.
+  4. If the client sent a `?since=<ISO>` query param (typical on
+     reconnect), replays missed events per channel via `resync.batch`
+     envelopes emitted to the connecting socket. The client applies
+     each envelope to its IDB like a delta sync.
 
 Auth on every event past connect is enforced server-side: rooms are
 joined here based on Django membership, so a non-member can't receive
@@ -25,7 +24,7 @@ the REST layer is the authoritative authz boundary.
 """
 
 from flask import request
-from flask_socketio import disconnect, join_room
+from flask_socketio import disconnect, emit, join_room
 
 from socketio_events_v3._helpers import (
     logger,
@@ -35,6 +34,10 @@ from socketio_events_v3._helpers import (
 )
 from socketio_events_v3._http import django_call, get
 from socketio_events_v3._helpers import BackendError
+from socketio_events_v3.resync_handlers import (
+    MAX_CHANNELS_PER_RESYNC,
+    _merge_envelope_per_channel,
+)
 
 
 def register_connect_events(socketio, namespace):
@@ -89,15 +92,78 @@ def register_connect_events(socketio, namespace):
 
         channels = response.get("channels", []) if isinstance(response, dict) else []
         joined = 0
+        joined_channels = []  # [(kind, id), ...] for reconnect-resync below
         for ch in channels:
             kind = ch.get("kind")
             cid = ch.get("id")
             if kind is None or cid is None:
                 continue
             join_room(room_for_channel(kind, cid))
+            joined_channels.append((kind, cid))
             joined += 1
 
+        # Reconnect-resync: if the client supplied `?since=<ISO>`, replay
+        # missed events per channel via `resync.batch` envelopes. Mirrors
+        # the `resync` event handler logic; this just runs automatically
+        # on reconnect so the client doesn't have to emit it explicitly.
+        #
+        # Per-channel failures emit a `resync.error` event so the FE knows
+        # one channel is stale without killing the rest of the resync.
+        # Capped at `MAX_CHANNELS_PER_RESYNC` channels — beyond that, the
+        # client should fall back to per-channel REST delta sync (the
+        # auto-rejoin above keeps the live stream working for new events).
+        since = request.args.get("since")
+        replayed = 0
+        replay_errors = 0
+        if since and joined_channels:
+            queries = {"since": since}
+            for kind, cid in joined_channels[:MAX_CHANNELS_PER_RESYNC]:
+                try:
+                    messages_env = django_call(
+                        access_token=access_token,
+                        method=get,
+                        url=f"api/v3/channels/{cid}/messages/",
+                        queries=queries,
+                    )
+                    threads_env = django_call(
+                        access_token=access_token,
+                        method=get,
+                        url=f"api/v3/channels/{cid}/threads/",
+                        queries=queries,
+                    )
+                    envelope = _merge_envelope_per_channel(messages_env, threads_env)
+                    # Only emit if there's actual data to replay — saves
+                    # a no-op roundtrip on every channel for clients that
+                    # are reconnecting after a clean idle period.
+                    data = envelope.get("data") or {}
+                    if (
+                        data.get("messages")
+                        or data.get("thread_messages")
+                        or data.get("deletes")
+                        or envelope.get("force_full_reload")
+                    ):
+                        emit(
+                            "resync.batch",
+                            {
+                                "channel_id": cid,
+                                "envelope": envelope,
+                            },
+                        )
+                        replayed += 1
+                except BackendError as e:
+                    logger.warning(
+                        f"v3 connect resync partial failure "
+                        f"channel={cid} err={e} user={user_id}"
+                    )
+                    emit(
+                        "resync.error",
+                        {"channel_id": cid, "error": str(e)},
+                    )
+                    replay_errors += 1
+
         logger.info(
-            f"v3 connect ok sid={sid} user={user_id} team={team_id} " f"channels_joined={joined}"
+            f"v3 connect ok sid={sid} user={user_id} team={team_id} "
+            f"channels_joined={joined} since={since!r} "
+            f"replayed={replayed} replay_errors={replay_errors}"
         )
         return True

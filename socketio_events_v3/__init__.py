@@ -8,52 +8,69 @@ keeps working unchanged. New events are registered on a separate
 to the default `/` namespace and never see v3 events, new clients
 connect to `/v3` and never see legacy events.
 
-Event taxonomy (see plan §3):
+Event taxonomy:
 
-  Client → Server (each takes an ack callback):
-    channel.subscribe    -> {channel_id} -> ack {ok, error?, code?}
-    channel.unsubscribe  -> {channel_id} -> ack {ok}
-    message.send         -> {channel_id, body, body_text?, parent_id?, metadata?, correlation_id}
-                         -> ack {ok, data: <MessageSerializer>}
-    pin.add              -> {channel_id} -> ack {ok, data: <PinSerializer>}
-    pin.remove           -> {channel_id} -> ack {ok}
-    flag.add             -> {message_id} -> ack {ok, data: <FlagSerializer>}
-    flag.remove          -> {message_id} -> ack {ok}
-    channel.update       -> {channel_id, channel_kind, title?, profile_image_url?, is_private?}
-                         -> ack {ok, data: <ChannelSerializer>}
-    resync               -> {channel_ids, since, correlation_id}
-                         -> ack {ok, data: <DeltaEnvelope>}
-    typing               -> {channel_id}
-    presence.ping        -> {}
+  Client → Server (each takes an ack callback unless noted):
+    channel.subscribe       -> {channel_id} -> ack {ok, error?, code?}
+    channel.unsubscribe     -> {channel_id, kind} -> ack {ok}
+    channel.create          -> {kind, team_id, ...} -> ack {ok, data: <ChannelSerializer>}
+    channel.update          -> {channel_id, channel_kind, title?, profile_image_url?, is_private?}
+                            -> ack {ok, data: <ChannelSerializer>}
+    channel.member.add      -> {channel_id, user_ids} -> ack {ok, data: {members: [...]}}
+    channel.member.remove   -> {channel_id, channel_kind, user_id} -> ack {ok}
+    message.send            -> {channel_id, body, body_text?, parent_id?, metadata?, correlation_id}
+                            -> ack {ok, data: <MessageSerializer>}
+    message.edit            -> {message_id, body, body_text?} -> ack {ok, data: <Message>}
+    message.delete          -> {message_id, channel_id, channel_kind, parent_id?} -> ack {ok}
+    reaction.add            -> {message_id, channel_id, channel_kind, emoji}
+                            -> ack {ok, data: <ReactionSerializer>}
+    reaction.remove         -> {message_id, channel_id, channel_kind, emoji} -> ack {ok}
+    read.advance            -> {channel_id, last_read_message_id, thread_root_id?}
+                            -> ack {ok, data: <ReadCursorSerializer>}
+    pin.add                 -> {channel_id} -> ack {ok, data: <PinSerializer>}
+    pin.remove              -> {channel_id} -> ack {ok}
+    flag.add                -> {message_id} -> ack {ok, data: <FlagSerializer>}
+    flag.remove             -> {message_id} -> ack {ok}
+    resync                  -> {channel_ids, since, correlation_id}
+                            -> ack {ok, data: <DeltaEnvelope>}
+    typing                  -> {channel_id, channel_kind}   (no ack — hint only)
+    presence.ping           -> {}                            (no ack — heartbeat)
 
-  Server → Client (broadcast to channel:{kind}:{id} or user:{user_id} rooms):
-    message.created      -> MessageSerializer
-    message.updated      -> MessageSerializer
-    message.deleted      -> {id, channel_id, deleted_at}
-    reaction.added       -> {message_id, reaction: <MessageReactionSerializer>}
-    reaction.removed     -> {message_id, user_id, emoji}
-    read.advanced        -> ReadCursorSerializer
-    thread.created       -> {root_message_id, channel_id}
-    channel.member_added -> {channel_id, member: <ChannelMemberSerializer>}
-    channel.member_removed -> {channel_id, user_id}
-    channel.updated      -> <ChannelSerializer>                      (channel:{kind}:{id})
-    pin.added            -> {pin: <PinSerializer>}                  (user:{user_id} only)
-    pin.removed          -> {channelId}                              (user:{user_id} only)
-    flag.added           -> {flag: <FlagSerializer>}                 (user:{user_id} only)
-    flag.removed         -> {messageId}                              (user:{user_id} only)
-    presence.changed     -> {user_id, status, ts}
-    resync.batch         -> DeltaEnvelope
-    error                -> {code, message, correlation_id?}
+  Connect-time query params (auto-resync on reconnect):
+    ?since=<ISO>            -> server replays missed events per channel as
+                               `resync.batch` envelopes to the connecting socket.
 
-This session ships the foundation (connect + subscribe + message.send).
-The rest of the event catalog ships in follow-up commits on top of this
-scaffold.
+  Server → Client (broadcast to channel:{kind}:{id} or user:{user_id} or team:{team_id}):
+    message.created         -> MessageSerializer
+    message.updated         -> MessageSerializer
+    message.deleted         -> {id, channelId, channelKind}
+    reaction.added          -> {messageId, channelId, channelKind, reaction}
+    reaction.removed        -> {messageId, channelId, channelKind, userId, emoji}
+    read.advanced           -> ReadCursorSerializer                  (user:{user_id} only)
+    channel.created         -> <ChannelSerializer>                   (user:{user_id} only)
+    channel.updated         -> <ChannelSerializer>                   (channel:{kind}:{id})
+    channel.member_added    -> {channelId, channelKind, member}      (channel:{kind}:{id})
+    channel.member_removed  -> {channelId, channelKind, userId}      (channel:{kind}:{id} + user:{user_id})
+    pin.added               -> {pin: <PinSerializer>}                (user:{user_id} only)
+    pin.removed             -> {channelId}                           (user:{user_id} only)
+    flag.added              -> {flag: <FlagSerializer>}              (user:{user_id} only)
+    flag.removed            -> {messageId}                           (user:{user_id} only)
+    typing                  -> {channelId, channelKind, userId}      (channel:{kind}:{id}, !include_self)
+    presence.changed        -> {userId, status, ts}                  (team:{team_id}, !include_self)
+    resync.batch            -> {channel_id, envelope}                (sid-only, on reconnect)
+    resync.error            -> {channel_id, error}                   (sid-only, per-channel failure)
+
+All client→server emits carry an optional `correlation_id` that is echoed
+on every server-side broadcast derived from that emit — one message's
+lifecycle (send → DB write → fanout → ack → client receive) is grep-able
+end-to-end via this id.
 """
 
 from socketio_events_v3.channel_handlers import register_channel_events
 from socketio_events_v3.connect_handlers import register_connect_events
 from socketio_events_v3.message_handlers import register_message_events
 from socketio_events_v3.pin_flag_handlers import register_pin_flag_events
+from socketio_events_v3.presence_handlers import register_presence_events
 from socketio_events_v3.reaction_handlers import register_reaction_events
 from socketio_events_v3.read_handlers import register_read_events
 from socketio_events_v3.resync_handlers import register_resync_events
@@ -76,3 +93,4 @@ def register_v3_events(socketio):
     register_read_events(socketio, V3_NAMESPACE)
     register_resync_events(socketio, V3_NAMESPACE)
     register_pin_flag_events(socketio, V3_NAMESPACE)
+    register_presence_events(socketio, V3_NAMESPACE)
