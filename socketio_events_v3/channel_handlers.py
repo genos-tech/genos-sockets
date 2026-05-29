@@ -1,6 +1,7 @@
 """
 Channel + membership mutation events:
   channel.create       — create a DM/GM/MDM, broadcast channel.created.
+  channel.update       — edit title/avatar/visibility, broadcast channel.updated.
   channel.member.add   — add member(s), broadcast channel.member_added.
   channel.member.remove— remove a member, broadcast channel.member_removed.
 
@@ -44,7 +45,7 @@ from socketio_events_v3._helpers import (
     room_for_user,
     with_ack,
 )
-from socketio_events_v3._http import django_call, delete, get, post
+from socketio_events_v3._http import delete, django_call, get, patch, post
 
 
 def register_channel_events(socketio, namespace):
@@ -124,6 +125,72 @@ def register_channel_events(socketio, namespace):
             f"v3 channel.create ok user={request.args.get('userId')} "
             f"channel={channel['id']} kind={channel['kind']} "
             f"members_notified={len(members)} corr={corr}"
+        )
+        return ok_ack(data=channel, correlation_id=corr)
+
+    @socketio.on("channel.update", namespace=namespace)
+    @with_ack("channel.update")
+    def handle_channel_update(payload):
+        """PATCH /api/v3/channels/{id}/ proxy.
+
+        Payload: {channel_id, channel_kind, title?, profile_image_url?,
+                  is_private?, correlation_id?}.
+
+        `channel_kind` is passed by the client (cheaper than a follow-up
+        GET to derive the room name). The Django view enforces owner-only
+        auth + per-kind rules (DM/PM rejected). On success, broadcasts
+        `channel.updated` to the channel room so every member's FE
+        refreshes title/avatar live.
+        """
+        corr = ensure_correlation_id(payload)
+        channel_id = payload.get("channel_id")
+        channel_kind = payload.get("channel_kind")
+        if not channel_id or channel_kind is None:
+            return err_ack(
+                "VALIDATION_FAILED",
+                "channel_id and channel_kind are required.",
+                correlation_id=corr,
+            )
+
+        access_token = request.headers.get("Authorization")
+        if not access_token:
+            return err_ack(
+                "UNAUTHENTICATED",
+                "Missing access token.",
+                correlation_id=corr,
+            )
+
+        # Forward only the whitelisted fields to Django — defense against
+        # a misbehaving client trying to set arbitrary attrs.
+        patch_body = {}
+        for k in ("title", "profile_image_url", "is_private"):
+            if k in payload:
+                patch_body[k] = payload[k]
+
+        result = django_call(
+            access_token=access_token,
+            method=patch,
+            url=f"api/v3/channels/{channel_id}/",
+            data=patch_body,
+        )
+        channel = result.get("channel") if isinstance(result, dict) else None
+        if not channel:
+            return err_ack(
+                "BACKEND_ERROR",
+                "Channel update returned unexpected shape.",
+                correlation_id=corr,
+            )
+
+        emit(
+            "channel.updated",
+            {**channel, "correlation_id": corr},
+            to=room_for_channel(channel_kind, channel_id),
+            namespace=namespace,
+        )
+
+        logger.info(
+            f"v3 channel.update ok user={request.args.get('userId')} "
+            f"channel={channel_id} corr={corr}"
         )
         return ok_ack(data=channel, correlation_id=corr)
 

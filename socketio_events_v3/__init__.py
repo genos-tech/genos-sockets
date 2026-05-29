@@ -19,6 +19,8 @@ Event taxonomy (see plan §3):
     pin.remove           -> {channel_id} -> ack {ok}
     flag.add             -> {message_id} -> ack {ok, data: <FlagSerializer>}
     flag.remove          -> {message_id} -> ack {ok}
+    channel.update       -> {channel_id, channel_kind, title?, profile_image_url?, is_private?}
+                         -> ack {ok, data: <ChannelSerializer>}
     resync               -> {channel_ids, since, correlation_id}
                          -> ack {ok, data: <DeltaEnvelope>}
     typing               -> {channel_id}
@@ -34,6 +36,7 @@ Event taxonomy (see plan §3):
     thread.created       -> {root_message_id, channel_id}
     channel.member_added -> {channel_id, member: <ChannelMemberSerializer>}
     channel.member_removed -> {channel_id, user_id}
+    channel.updated      -> <ChannelSerializer>                      (channel:{kind}:{id})
     pin.added            -> {pin: <PinSerializer>}                  (user:{user_id} only)
     pin.removed          -> {channelId}                              (user:{user_id} only)
     flag.added           -> {flag: <FlagSerializer>}                 (user:{user_id} only)
