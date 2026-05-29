@@ -15,6 +15,10 @@ Event taxonomy (see plan §3):
     channel.unsubscribe  -> {channel_id} -> ack {ok}
     message.send         -> {channel_id, body, body_text?, parent_id?, metadata?, correlation_id}
                          -> ack {ok, data: <MessageSerializer>}
+    pin.add              -> {channel_id} -> ack {ok, data: <PinSerializer>}
+    pin.remove           -> {channel_id} -> ack {ok}
+    flag.add             -> {message_id} -> ack {ok, data: <FlagSerializer>}
+    flag.remove          -> {message_id} -> ack {ok}
     resync               -> {channel_ids, since, correlation_id}
                          -> ack {ok, data: <DeltaEnvelope>}
     typing               -> {channel_id}
@@ -30,6 +34,10 @@ Event taxonomy (see plan §3):
     thread.created       -> {root_message_id, channel_id}
     channel.member_added -> {channel_id, member: <ChannelMemberSerializer>}
     channel.member_removed -> {channel_id, user_id}
+    pin.added            -> {pin: <PinSerializer>}                  (user:{user_id} only)
+    pin.removed          -> {channelId}                              (user:{user_id} only)
+    flag.added           -> {flag: <FlagSerializer>}                 (user:{user_id} only)
+    flag.removed         -> {messageId}                              (user:{user_id} only)
     presence.changed     -> {user_id, status, ts}
     resync.batch         -> DeltaEnvelope
     error                -> {code, message, correlation_id?}
@@ -42,6 +50,7 @@ scaffold.
 from socketio_events_v3.channel_handlers import register_channel_events
 from socketio_events_v3.connect_handlers import register_connect_events
 from socketio_events_v3.message_handlers import register_message_events
+from socketio_events_v3.pin_flag_handlers import register_pin_flag_events
 from socketio_events_v3.reaction_handlers import register_reaction_events
 from socketio_events_v3.read_handlers import register_read_events
 from socketio_events_v3.resync_handlers import register_resync_events
@@ -63,3 +72,4 @@ def register_v3_events(socketio):
     register_reaction_events(socketio, V3_NAMESPACE)
     register_read_events(socketio, V3_NAMESPACE)
     register_resync_events(socketio, V3_NAMESPACE)
+    register_pin_flag_events(socketio, V3_NAMESPACE)
