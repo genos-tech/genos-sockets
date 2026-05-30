@@ -40,13 +40,9 @@ for _lib in ("werkzeug", "engineio", "socketio"):
 from socketio_events.connect_handlers import register_connect_events
 from socketio_events.heartbeat_handlers import register_heartbeat_events
 from socketio_events.disconnect_handlers import register_disconnect_events
-from socketio_events.join_handlers import register_join_events
 from socketio_events.join_team_request_handlers import register_join_team_request_events
 from socketio_events.join_project_request_handlers import register_join_project_request_events
-from socketio_events.message_handlers import register_message_events
 from socketio_events.task_comment_handlers import register_task_comment_events
-from socketio_events.thread_message_handlers import register_thread_message_events
-from socketio_events.message_reaction_handlers import register_message_reaction_events
 from socketio_events.task_comment_reaction_handlers import (
     register_task_comment_reaction_events,
 )
@@ -100,45 +96,15 @@ def index():
     return {"service": "chat-app-flask", "status": "ok"}, 200
 
 
-@app.route("/admin/legacy-chat-ws-traffic", methods=["GET", "DELETE"])
-def legacy_chat_ws_traffic():
-    """Read or reset the in-memory counters for legacy chat WS events.
-
-    Pairs with the matching Django endpoint at
-    `/api/admin/legacy-chat-traffic`. Phase 1 of the legacy-chat-WS
-    retirement; removed when the legacy handlers themselves are
-    deleted.
-    """
-
-    from flask import request as flask_request
-    from utils.legacy_chat_ws_traffic import (
-        LEGACY_CHAT_EVENTS,
-        get_counters_snapshot,
-        reset_counters,
-    )
-
-    if flask_request.method == "DELETE":
-        reset_counters()
-        return {"reset": True}, 200
-    snap = get_counters_snapshot()
-    return {
-        "watched_events": list(LEGACY_CHAT_EVENTS),
-        "counters": snap["counters"],
-        "first_seen": snap["first_seen"],
-        "last_seen": snap["last_seen"],
-    }, 200
-
-
-# Register socket handlers
+# Register socket handlers. Legacy chat handlers (`message`,
+# `thread_message`, `message_reaction`, `join`) were deleted in Phase 2
+# of the legacy-chat retirement — the v3 namespace below replaces all
+# of them.
 register_connect_events(socketio)
 register_disconnect_events(socketio)
-register_join_events(socketio)
 register_join_team_request_events(socketio)
 register_join_project_request_events(socketio)
-register_message_events(socketio)
 register_task_comment_events(socketio)
-register_thread_message_events(socketio)
-register_message_reaction_events(socketio)
 register_task_comment_reaction_events(socketio)
 register_heartbeat_events(socketio)
 register_approve_join_team_request_events(socketio)

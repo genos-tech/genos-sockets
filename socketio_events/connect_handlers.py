@@ -14,7 +14,12 @@ logger = CustomLogger.setup_logger()
 
 def register_connect_events(socketio):
     @socketio.on("connect")
-    def handle_connect():
+    def handle_connect(auth=None):
+        # `auth` carries the optional payload from `io.connect(..., {auth: {...}})`
+        # on the FE. We don't use it today, but Flask-SocketIO 5.x passes it
+        # positionally, so the handler must accept it or the connection
+        # raises `TypeError: handle_connect() takes 0 positional arguments`
+        # on every socket open.
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
@@ -26,72 +31,40 @@ def register_connect_events(socketio):
                 "auth_error",
                 {"message": "Authorization token is missing or invalid"},
             )
-        elif connected_user_name in ["", "null", None]:
+            return
+        if connected_user_name in ["", "null", None]:
             emit(
                 "auth_error",
                 {"message": "WS connected username not found"},
             )
-        else:
-            try:
-                # Join personal connection
-                join_room(connected_user_id)
+            return
 
-                # Join team room. This will be used for team-wise realtime sync
-                join_room(team_id)
+        try:
+            # Personal + team rooms — still used by the surviving non-chat
+            # event surfaces (notifications, task events, request/approve
+            # handlers). The DM/GM/MDM room joins that used to live here
+            # were deleted alongside the legacy chat WS handlers in
+            # Phase 4; v3 chat traffic uses the `/v3` namespace's
+            # `channel.subscribe` event instead.
+            join_room(connected_user_id)
+            join_room(team_id)
 
-                # Extract all DM ids that the connected user joins
-                response = http_request_with_token(
-                    access_token=access_token,
-                    method=methodType.GET,
-                    url="dm/ids/",
-                    queries={"user_id": connected_user_id},
-                )
-                for dm_id in response["dm_ids"]:
-                    logger.debug(f"`{connected_user_name}` joins to `dm-{dm_id}`")
-                    join_room(f"dm-{dm_id}")
-
-                # Extract all GM ids that the connected user joins
-                response = http_request_with_token(
-                    access_token=access_token,
-                    method=methodType.GET,
-                    url="gm/ids/",
-                    queries={"attendee_id": connected_user_id},
-                )
-                for gm_id in response["gm_ids"]:
-                    logger.debug(f"`{connected_user_name}` joins to `gm-{gm_id}`")
-                    join_room(f"gm-{gm_id}")
-
-                # Extract all Projects that the connected user joins
-                response = http_request_with_token(
-                    access_token=access_token,
-                    method=methodType.GET,
-                    url="project/projects/",
-                    queries={"attendee_id": connected_user_id, "team_id": team_id},
-                )
-                for project in response:
-                    if "projectId" in project:
-                        project_id = project["projectId"]
-                        logger.debug(
-                            f"`{connected_user_name}` joins to project `prj-{project_id}`"
-                        )
-                        join_room(f"prj-{project_id}")
-                    else:
-                        error_msg = (
-                            "projectId not found in a http request of api/v2/project/projects/"
-                        )
-                        logger.error(error_msg)
-                        emit("param_error", {"message": error_msg})
-
-                # Extract all MDM ids that the connected user joins
-                response = http_request_with_token(
-                    access_token=access_token,
-                    method=methodType.GET,
-                    url="mdm/ids/",
-                    queries={"attendee_id": connected_user_id},
-                )
-                for mdm_id in response["mdm_ids"]:
-                    logger.debug(f"`{connected_user_name}` joins to `mdm-{mdm_id}`")
-                    join_room(f"mdm-{mdm_id}")
-
-            except Exception as e:
-                logger.error(traceback.format_exc())
+            # Project rooms — task_comment_handlers / task_body_mention_handlers
+            # broadcast to `prj-{project_id}` for cross-pane task realtime.
+            response = http_request_with_token(
+                access_token=access_token,
+                method=methodType.GET,
+                url="project/projects/",
+                queries={"attendee_id": connected_user_id, "team_id": team_id},
+            )
+            for project in response:
+                project_id = project.get("projectId")
+                if project_id is None:
+                    error_msg = "projectId not found in a http request of api/v2/project/projects/"
+                    logger.error(error_msg)
+                    emit("param_error", {"message": error_msg})
+                    continue
+                logger.debug(f"`{connected_user_name}` joins to project `prj-{project_id}`")
+                join_room(f"prj-{project_id}")
+        except Exception:
+            logger.error(traceback.format_exc())
