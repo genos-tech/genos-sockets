@@ -128,11 +128,16 @@ def register_message_events(socketio, namespace):
         # If this was a thread reply, the Django write atomically bumped
         # the parent's `reply_count`. Without a corresponding broadcast,
         # every OTHER viewer of the parent's channel keeps showing the
-        # stale count until their next `?since=` delta sync. Fetch the
-        # parent now and emit `message.updated` so the chip refreshes
-        # live. Failures here are non-fatal — the new reply itself was
-        # broadcast successfully above, and the stale-count gap closes
-        # on the next sync anyway.
+        # stale count until their next `?since=` delta sync. Emit a NARROW
+        # `message.reply_count_changed` delta (id + count) so the chip
+        # refreshes live. We deliberately do NOT re-broadcast the full
+        # parent row via `message.updated`: that carried the parent's
+        # (possibly stale) body and, applied by the FE's whole-object
+        # upsert, clobbered a concurrent edit to that parent — last-write-
+        # wins with no guard (and the reply bump touches ts_updated_at, so
+        # a timestamp guard would invert the bug). Failures here are non-
+        # fatal — the reply itself broadcast above, and the count gap
+        # closes on the next sync.
         if parent_id:
             try:
                 parent = django_call(
@@ -142,14 +147,20 @@ def register_message_events(socketio, namespace):
                 )
                 if parent:
                     emit(
-                        "message.updated",
-                        {**parent, "correlation_id": corr},
+                        "message.reply_count_changed",
+                        {
+                            "id": parent_id,
+                            "channelId": parent.get("channelId"),
+                            "channelKind": parent.get("channelKind"),
+                            "replyCount": parent.get("replyCount"),
+                            "correlation_id": corr,
+                        },
                         to=room_for_channel(kind, channel_id),
                         namespace=namespace,
                     )
             except BackendError as e:
                 logger.warning(
-                    f"v3 message.send parent-update broadcast failed "
+                    f"v3 message.send parent reply-count broadcast failed "
                     f"parent={parent_id} corr={corr} err={e}"
                 )
 
@@ -282,9 +293,12 @@ def register_message_events(socketio, namespace):
         )
 
         # Live-update the parent's reply_count chip if this was a thread
-        # reply. Same defense-in-depth as the send-path: failures here
-        # are non-fatal — the message.deleted broadcast above already
-        # landed, and the stale-count gap closes on the next delta sync.
+        # reply. Narrow `message.reply_count_changed` delta — NOT a full
+        # `message.updated` re-broadcast of the parent row (see the
+        # send-path note: the full row carried a stale body and clobbered
+        # concurrent edits). Failures here are non-fatal — the
+        # message.deleted broadcast above already landed, and the count
+        # gap closes on the next delta sync.
         if parent_id:
             try:
                 parent = django_call(
@@ -294,14 +308,20 @@ def register_message_events(socketio, namespace):
                 )
                 if parent:
                     emit(
-                        "message.updated",
-                        {**parent, "correlation_id": corr},
+                        "message.reply_count_changed",
+                        {
+                            "id": parent_id,
+                            "channelId": parent.get("channelId"),
+                            "channelKind": parent.get("channelKind"),
+                            "replyCount": parent.get("replyCount"),
+                            "correlation_id": corr,
+                        },
                         to=room_for_channel(channel_kind, channel_id),
                         namespace=namespace,
                     )
             except BackendError as e:
                 logger.warning(
-                    f"v3 message.delete parent-update broadcast failed "
+                    f"v3 message.delete parent reply-count broadcast failed "
                     f"parent={parent_id} corr={corr} err={e}"
                 )
 
