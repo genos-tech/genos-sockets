@@ -8,6 +8,7 @@ from flask import request
 from utils.common import get_utc_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.legacy_chat_ws_traffic import record_legacy_chat_event
 from django_request_handlers.main_handler import (
     methodType,
     http_request_with_token,
@@ -23,11 +24,16 @@ ACTIVITY_TYPE = 2
 def register_message_reaction_events(socketio):
     @socketio.on("message_reaction")
     def handle_reaction(data):
-        logger.info(f"message_reaction: user={request.args.get('userName')}")
-
         connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
+        # Phase 1 of the legacy-chat-WS retirement.
+        record_legacy_chat_event(
+            "message_reaction",
+            user_name=connected_user_name,
+            user_id=connected_user_id,
+        )
+        logger.info(f"message_reaction: user={connected_user_name}")
         access_token = request.headers.get("Authorization")
 
         method_type = data.get("method_type")

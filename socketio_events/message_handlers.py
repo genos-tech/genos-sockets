@@ -8,6 +8,7 @@ from flask import request
 from utils.common import get_jst_now_millisec_str, generate_first_line
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.legacy_chat_ws_traffic import record_legacy_chat_event
 from utils.mention_handler import new_mentions, update_mentions
 from django_request_handlers.main_handler import (
     methodType,
@@ -44,6 +45,14 @@ def register_message_events(socketio):
         access_token = request.headers.get("Authorization")
 
         method_type = data.get("methodType")
+        # Phase 1 of the legacy-chat-WS retirement. WARN-level so the
+        # deletion gate can grep for hits independently of the INFO
+        # log directly below.
+        record_legacy_chat_event(
+            "message",
+            user_name=sender_user_name,
+            user_id=sender_user_id,
+        )
         logger.info(
             f"message: user={sender_user_name} method={method_type} chat={data.get('destCGId')}"
         )

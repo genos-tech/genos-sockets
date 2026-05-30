@@ -100,6 +100,35 @@ def index():
     return {"service": "chat-app-flask", "status": "ok"}, 200
 
 
+@app.route("/admin/legacy-chat-ws-traffic", methods=["GET", "DELETE"])
+def legacy_chat_ws_traffic():
+    """Read or reset the in-memory counters for legacy chat WS events.
+
+    Pairs with the matching Django endpoint at
+    `/api/admin/legacy-chat-traffic`. Phase 1 of the legacy-chat-WS
+    retirement; removed when the legacy handlers themselves are
+    deleted.
+    """
+
+    from flask import request as flask_request
+    from utils.legacy_chat_ws_traffic import (
+        LEGACY_CHAT_EVENTS,
+        get_counters_snapshot,
+        reset_counters,
+    )
+
+    if flask_request.method == "DELETE":
+        reset_counters()
+        return {"reset": True}, 200
+    snap = get_counters_snapshot()
+    return {
+        "watched_events": list(LEGACY_CHAT_EVENTS),
+        "counters": snap["counters"],
+        "first_seen": snap["first_seen"],
+        "last_seen": snap["last_seen"],
+    }, 200
+
+
 # Register socket handlers
 register_connect_events(socketio)
 register_disconnect_events(socketio)
