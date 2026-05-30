@@ -62,12 +62,75 @@ def register_connect_events(socketio, namespace):
             disconnect()
             return False
 
-        # Auto-join personal + team rooms. The team room is optional
-        # (some clients connect without a team_id when listing teams);
-        # only join when present.
-        join_room(room_for_user(user_id))
+        # Bind the connection to a token-verified identity BEFORE joining
+        # any user/team room. The `userId` / `teamId` query args are
+        # client-supplied; without this check a client could connect with
+        # `?userId=<victim>` and join the victim's `user:{id}` room, which
+        # receives their private cross-tab pushes (read.advanced, pin/flag
+        # add+remove, channel.created, channel.member_removed, activity.
+        # created). `request.args` is fixed for the connection's lifetime,
+        # so verifying it once here also makes every downstream handler's
+        # `request.args.get("userId")` (pin/flag/read/presence) trustworthy.
+        #
+        # `api/v2/user/me/` resolves the *token's* user and 401s on an
+        # invalid/expired token — which also closes the prior hole where a
+        # bad token still reached the room joins (the channel-list failure
+        # path below keeps the socket connected).
+        try:
+            me = django_call(
+                access_token=access_token,
+                method=get,
+                url="api/v2/user/me/",
+            )
+        except BackendError as e:
+            logger.warning(f"v3 connect: token validation failed sid={sid} err={e}")
+            disconnect()
+            return False
+
+        auth_user_id = str((me or {}).get("id") or "")
+        if not auth_user_id:
+            logger.warning(f"v3 connect: user/me returned no id sid={sid}")
+            disconnect()
+            return False
+        if auth_user_id != str(user_id):
+            logger.warning(
+                f"v3 connect: userId spoof rejected sid={sid} "
+                f"claimed={user_id} token_user={auth_user_id}"
+            )
+            disconnect()
+            return False
+
+        # Auto-join the personal room using the token-verified id.
+        join_room(room_for_user(auth_user_id))
+
+        # Team room is optional (some clients connect without a team_id
+        # when listing teams). Join ONLY when the authenticated user is
+        # actually a member of the claimed team — otherwise a client could
+        # pass `?teamId=<other team>` and receive that team's presence
+        # stream. `getMyTeams` is the cached heartbeat endpoint; we pass
+        # the token-derived id (NOT the raw client arg) so the membership
+        # set is authoritative.
         if team_id:
-            join_room(room_for_team(team_id))
+            try:
+                my_teams = django_call(
+                    access_token=access_token,
+                    method=get,
+                    url="api/v2/team/getMyTeams/",
+                    queries={"user_id": auth_user_id},
+                )
+            except BackendError as e:
+                logger.warning(f"v3 connect: getMyTeams failed sid={sid} err={e}")
+                my_teams = None
+            member_team_ids = {
+                str(t.get("teamId")) for t in (my_teams or []) if isinstance(t, dict)
+            }
+            if str(team_id) in member_team_ids:
+                join_room(room_for_team(team_id))
+            else:
+                logger.warning(
+                    f"v3 connect: teamId not a member — skipping team room "
+                    f"sid={sid} user={auth_user_id} claimed_team={team_id}"
+                )
 
         # Auto-join every channel the user is currently a member of.
         # Channel list is authoritative — if Django says the user isn't

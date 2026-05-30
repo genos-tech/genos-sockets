@@ -75,6 +75,10 @@ def register_message_events(socketio, namespace):
                 "body_text": body_text,
                 "parent_id": parent_id,
                 "metadata": metadata,
+                # Forward the correlation_id so Django can dedup a
+                # re-emitted send (reconnect flush after a lost ack) to
+                # the existing row instead of creating a duplicate.
+                "correlation_id": corr,
             },
         )
 

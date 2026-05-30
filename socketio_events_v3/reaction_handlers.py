@@ -69,6 +69,15 @@ def register_reaction_events(socketio, namespace):
         # the activity row to broadcast (if the actor != the message's
         # sender). Strip it before the channel-wide reaction broadcast.
         activities = reaction.pop("_v3_activities", []) or []
+        # Trust the SERVER-derived channel for the broadcast room, not the
+        # client-asserted `channel_id`/`channel_kind` (a client could
+        # otherwise misroute a reaction into another channel's room). Pop
+        # them off so the forwarded `reaction` payload stays clean. Fall
+        # back to the client values only if the server omitted them.
+        bcast_channel_id = reaction.pop("channelId", None) or channel_id
+        bcast_channel_kind = reaction.pop("channelKind", None)
+        if bcast_channel_kind is None:
+            bcast_channel_kind = channel_kind
         logger.info(
             f"v3 reaction.add response: activities_count={len(activities)} "
             f"reaction_keys={list(reaction.keys())}"
@@ -78,12 +87,12 @@ def register_reaction_events(socketio, namespace):
             "reaction.added",
             {
                 "messageId": message_id,
-                "channelId": channel_id,
-                "channelKind": channel_kind,
+                "channelId": bcast_channel_id,
+                "channelKind": bcast_channel_kind,
                 "reaction": reaction,
                 "correlation_id": corr,
             },
-            to=room_for_channel(channel_kind, channel_id),
+            to=room_for_channel(bcast_channel_kind, bcast_channel_id),
             namespace=namespace,
         )
 
@@ -133,25 +142,33 @@ def register_reaction_events(socketio, namespace):
             )
 
         # The REST DELETE expects `emoji` in the body — DRF reads it
-        # via `request.data` regardless of method.
-        django_call(
+        # via `request.data` regardless of method. It now returns the
+        # message's real channel coordinates so we broadcast to the
+        # server-derived room rather than the client-asserted one.
+        result = django_call(
             access_token=access_token,
             method=delete,
             url=f"api/v3/messages/{message_id}/reactions/",
             data={"emoji": emoji},
         )
+        bcast_channel_id = (result or {}).get("channelId") or channel_id
+        bcast_channel_kind = (result or {}).get("channelKind")
+        if bcast_channel_kind is None:
+            bcast_channel_kind = channel_kind
 
         emit(
             "reaction.removed",
             {
                 "messageId": message_id,
-                "channelId": channel_id,
-                "channelKind": channel_kind,
+                "channelId": bcast_channel_id,
+                "channelKind": bcast_channel_kind,
+                # request.args userId is validated against the token at
+                # connect (see connect_handlers), so it's the real user.
                 "userId": request.args.get("userId"),
                 "emoji": emoji,
                 "correlation_id": corr,
             },
-            to=room_for_channel(channel_kind, channel_id),
+            to=room_for_channel(bcast_channel_kind, bcast_channel_id),
             namespace=namespace,
         )
 
