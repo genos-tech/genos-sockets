@@ -134,13 +134,15 @@ def register_channel_events(socketio, namespace):
         """PATCH /api/v3/channels/{id}/ proxy.
 
         Payload: {channel_id, channel_kind, title?, profile_image_url?,
-                  is_private?, correlation_id?}.
+                  is_private?, owner_user_id?, correlation_id?}.
 
         `channel_kind` is passed by the client (cheaper than a follow-up
         GET to derive the room name). The Django view enforces owner-only
-        auth + per-kind rules (DM/PM rejected). On success, broadcasts
-        `channel.updated` to the channel room so every member's FE
-        refreshes title/avatar live.
+        auth + per-kind rules (DM/PM rejected). `owner_user_id` triggers
+        an ownership transfer to the named member; see
+        `ChannelDetailView.patch` for the atomicity guarantees. On
+        success, broadcasts `channel.updated` to the channel room so
+        every member's FE refreshes title/avatar/owner live.
         """
         corr = ensure_correlation_id(payload)
         channel_id = payload.get("channel_id")
@@ -163,7 +165,7 @@ def register_channel_events(socketio, namespace):
         # Forward only the whitelisted fields to Django — defense against
         # a misbehaving client trying to set arbitrary attrs.
         patch_body = {}
-        for k in ("title", "profile_image_url", "is_private"):
+        for k in ("title", "profile_image_url", "is_private", "owner_user_id"):
             if k in payload:
                 patch_body[k] = payload[k]
 
