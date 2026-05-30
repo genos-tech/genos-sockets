@@ -78,6 +78,13 @@ def register_message_events(socketio, namespace):
             },
         )
 
+        # Strip the internal `_v3_activities` payload before the broadcast
+        # — it's only meant for the Django→Flask hop. The activities are
+        # then routed to each recipient's `user:{id}` room as
+        # `activity.created` events; the per-channel `message.created`
+        # broadcast stays activity-free so non-recipients don't see them.
+        activities = message.pop("_v3_activities", []) or []
+
         # Broadcast `message.created` to every member of the channel.
         # The sender's own session is in the room too — the FE de-dupes
         # the broadcast against its pending-send map via correlation_id
@@ -94,6 +101,25 @@ def register_message_events(socketio, namespace):
             to=room_for_channel(kind, channel_id),
             namespace=namespace,
         )
+
+        # Per-recipient activity broadcast. Each `Activity` carries its
+        # `recipientUserId`; we emit one `activity.created` event into
+        # that user's `user:{id}` room so their sidebar updates without
+        # the user having to reload the activity history endpoint.
+        for activity in activities:
+            recipient_id = activity.get("recipientUserId")
+            if not recipient_id:
+                continue
+            logger.info(
+                f"v3 message.send → broadcasting activity.created to user:{recipient_id} "
+                f"activity_id={activity.get('id')} corr={corr}"
+            )
+            emit(
+                "activity.created",
+                {**activity, "correlation_id": corr},
+                to=f"user:{recipient_id}",
+                namespace=namespace,
+            )
 
         # If this was a thread reply, the Django write atomically bumped
         # the parent's `reply_count`. Without a corresponding broadcast,

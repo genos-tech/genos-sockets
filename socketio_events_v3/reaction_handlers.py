@@ -64,6 +64,16 @@ def register_reaction_events(socketio, namespace):
             data={"emoji": emoji},
         )
 
+        # Same Django→Flask side-channel as the message.send handler:
+        # the REST POST returns an internal `_v3_activities` list with
+        # the activity row to broadcast (if the actor != the message's
+        # sender). Strip it before the channel-wide reaction broadcast.
+        activities = reaction.pop("_v3_activities", []) or []
+        logger.info(
+            f"v3 reaction.add response: activities_count={len(activities)} "
+            f"reaction_keys={list(reaction.keys())}"
+        )
+
         emit(
             "reaction.added",
             {
@@ -76,6 +86,21 @@ def register_reaction_events(socketio, namespace):
             to=room_for_channel(channel_kind, channel_id),
             namespace=namespace,
         )
+
+        for activity in activities:
+            recipient_id = activity.get("recipientUserId")
+            if not recipient_id:
+                continue
+            logger.info(
+                f"v3 reaction.add → broadcasting activity.created to user:{recipient_id} "
+                f"activity_id={activity.get('id')} corr={corr}"
+            )
+            emit(
+                "activity.created",
+                {**activity, "correlation_id": corr},
+                to=f"user:{recipient_id}",
+                namespace=namespace,
+            )
 
         logger.info(
             f"v3 reaction.add ok user={request.args.get('userId')} "
