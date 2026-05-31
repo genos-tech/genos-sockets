@@ -27,13 +27,13 @@ from flask import request
 from flask_socketio import disconnect, emit, join_room
 
 from socketio_events_v3._helpers import (
+    BackendError,
     logger,
     room_for_channel,
     room_for_team,
     room_for_user,
 )
 from socketio_events_v3._http import django_call, get
-from socketio_events_v3._helpers import BackendError
 from socketio_events_v3.resync_handlers import (
     MAX_CHANNELS_PER_RESYNC,
     _merge_envelope_per_channel,

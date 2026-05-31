@@ -2,12 +2,11 @@ import sys
 
 sys.path.append("..")
 
-from flask_socketio import emit, send
+from django_request_handlers.main_handler import http_request_with_token, methodType
 from flask import request
-
+from flask_socketio import emit, send
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from django_request_handlers.main_handler import methodType, http_request_with_token
 
 logger = CustomLogger.setup_logger()
 

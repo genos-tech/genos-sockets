@@ -3,7 +3,6 @@ import sys
 sys.path.append("..")
 
 from flask import request
-
 from utils.activity_emitter import emit_mention_activity
 from utils.custom_logger import CustomLogger
 from utils.mention_handler import resolve_groups

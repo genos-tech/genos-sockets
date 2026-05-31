@@ -28,10 +28,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from django_request_handlers.main_handler import methodType
 from flask import Flask
 from flask_socketio import SocketIO
-
-from django_request_handlers.main_handler import methodType
 
 
 def _make_app(register):
@@ -208,10 +207,10 @@ class TestMentionActivityBackendFailure(unittest.TestCase):
     @patch("utils.activity_emitter.emit")
     @patch("utils.activity_emitter.django_call")
     def test_backend_error_no_emit_no_crash(self, mock_django_call, mock_emit):
-        from socketio_events_v3._helpers import BackendError
         from socketio_events.task_body_mention_handlers import (
             register_task_body_mention_events,
         )
+        from socketio_events_v3._helpers import BackendError
 
         mock_django_call.side_effect = BackendError("500: boom")
         app, sio = _make_app(register_task_body_mention_events)

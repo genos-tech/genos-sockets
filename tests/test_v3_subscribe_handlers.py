@@ -31,9 +31,9 @@ the canonical ack-envelope pattern from `test_socketio_events_v3.py`.
 import unittest
 from unittest.mock import patch
 
-from tests._v3_harness import create_v3_app, v3_connect, connect_dispatch
 from socketio_events_v3._helpers import BackendError
 
+from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
 
 # The connecting client must be a member of c-1 at connect time for any
 # auto-join, but subscribe/unsubscribe operate on their own channel ids;

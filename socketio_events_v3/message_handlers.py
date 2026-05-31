@@ -20,6 +20,7 @@ from flask import request
 from flask_socketio import emit
 
 from socketio_events_v3._helpers import (
+    BackendError,
     ensure_correlation_id,
     err_ack,
     logger,
@@ -27,7 +28,6 @@ from socketio_events_v3._helpers import (
     room_for_channel,
     with_ack,
 )
-from socketio_events_v3._helpers import BackendError
 from socketio_events_v3._http import delete, django_call, get, patch, post
 
 

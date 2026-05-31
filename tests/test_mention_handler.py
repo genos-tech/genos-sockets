@@ -19,17 +19,15 @@ calls are mocked by patching `utils.mention_handler.http_request_with_token`.
 from unittest.mock import patch
 
 import pytest
-
 from django_request_handlers.main_handler import methodType
 from socketio_events_v3._helpers import BackendError
 from utils.mention_handler import (
-    extractMentions,
-    extractMentionedUsers,
-    resolve_groups,
-    _invert_resolved,
     _collect_mentions,
+    _invert_resolved,
+    extractMentionedUsers,
+    extractMentions,
+    resolve_groups,
 )
-
 
 # ---------------------------------------------------------------------------
 # extractMentions.extract — user_ids

@@ -23,12 +23,11 @@ except ImportError:
 import logging
 import sys
 
+from config.config import Config
 from flask import Flask, session
-from flask_socketio import SocketIO
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
-
-from config.config import Config
+from flask_socketio import SocketIO
 from utils.custom_logger import CustomLogger
 
 # Redirect framework loggers to stdout so Railway doesn't classify them as errors
@@ -37,28 +36,28 @@ for _lib in ("werkzeug", "engineio", "socketio"):
     _lib_logger.handlers = [logging.StreamHandler(sys.stdout)]
     _lib_logger.propagate = False
 
-from socketio_events.connect_handlers import register_connect_events
-from socketio_events.heartbeat_handlers import register_heartbeat_events
-from socketio_events.disconnect_handlers import register_disconnect_events
-from socketio_events.join_team_request_handlers import register_join_team_request_events
-from socketio_events.join_project_request_handlers import register_join_project_request_events
-from socketio_events.task_comment_handlers import register_task_comment_events
-from socketio_events.task_comment_reaction_handlers import (
-    register_task_comment_reaction_events,
-)
-from socketio_events.approve_join_team_request_handlers import (
-    register_approve_join_team_request_events,
+from socketio_events.approve_join_gm_request_handlers import (
+    register_approve_join_gm_request_events,
 )
 from socketio_events.approve_join_project_request_handlers import (
     register_approve_join_project_request_events,
 )
-from socketio_events.join_gm_request_handlers import register_join_gm_request_events
-from socketio_events.approve_join_gm_request_handlers import (
-    register_approve_join_gm_request_events,
+from socketio_events.approve_join_team_request_handlers import (
+    register_approve_join_team_request_events,
 )
-from socketio_events.task_body_mention_handlers import register_task_body_mention_events
+from socketio_events.connect_handlers import register_connect_events
+from socketio_events.disconnect_handlers import register_disconnect_events
+from socketio_events.heartbeat_handlers import register_heartbeat_events
+from socketio_events.join_gm_request_handlers import register_join_gm_request_events
+from socketio_events.join_project_request_handlers import register_join_project_request_events
+from socketio_events.join_team_request_handlers import register_join_team_request_events
 from socketio_events.note_mention_handlers import register_note_mention_events
 from socketio_events.reject_request_handlers import register_reject_request_events
+from socketio_events.task_body_mention_handlers import register_task_body_mention_events
+from socketio_events.task_comment_handlers import register_task_comment_events
+from socketio_events.task_comment_reaction_handlers import (
+    register_task_comment_reaction_events,
+)
 from socketio_events_v3 import register_v3_events
 
 logger = CustomLogger.setup_logger()

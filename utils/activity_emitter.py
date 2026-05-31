@@ -21,7 +21,6 @@ idempotent.
 """
 
 from flask_socketio import emit
-
 from socketio_events_v3._http import django_call, post
 from utils.custom_logger import CustomLogger
 
