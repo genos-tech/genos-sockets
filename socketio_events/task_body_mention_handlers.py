@@ -61,9 +61,15 @@ def register_task_body_mention_events(socketio):
         # bypassing Django still fans out correctly.
         mentioned_group_ids = data.get("mentioned_group_ids") or []
         if mentioned_group_ids:
-            resolved_user_ids = resolve_groups(
+            resolved = resolve_groups(
                 access_token, set(str(g) for g in mentioned_group_ids)
             )
+            # resolve_groups returns {group_id: [user_id, ...]} — flatten the
+            # member lists into the flat set of resolved user ids before
+            # unioning with the direct mentions.
+            resolved_user_ids = {
+                str(u) for members in resolved.values() for u in (members or [])
+            }
             newly_set = {str(u) for u in newly_mentioned_user_ids} | resolved_user_ids
             all_set = {str(u) for u in all_mentioned_user_ids} | resolved_user_ids
             newly_mentioned_user_ids = list(newly_set)
