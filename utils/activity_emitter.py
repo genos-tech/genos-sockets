@@ -1,26 +1,81 @@
-"""Shared activity-emit helper for `@mention` notifications.
+"""Shared @mention activity emitter (v3).
 
-Two surfaces converge on the same upsert-or-delete-an-ActivityFact flow:
-- Task body mentions (`task_body_mention_handlers.py`, chat_type=5)
+Two surfaces converge here:
+- Task-body mentions (`task_body_mention_handlers.py`, chat_type=5)
 - Note mentions (`note_mention_handlers.py`, chat_type=6/7/8)
 
-Both broadcast a real-time activity to NEWLY-mentioned users and persist
-the FULL current mention set into `ActivityFact.mentioned_user_ids` so
-prior recipients keep their feed entry on reload. When the full set is
-empty (every mention removed from the body) the row is deleted.
+Both now persist to the v3 `Activity` model via
+`POST /api/v3/activities/surface/` (the legacy
+`PUT /api/v2/chat/activity/` ActivityFact endpoint was deleted in the v3
+migration, which is why these mentions stopped producing any activity or
+notification), and broadcast `activity.created` to each newly-mentioned
+user's `user:{id}` room **on the /v3 namespace** — the exact room + event
+the v3 frontend activity feed listens on (`socketRouter` →
+`v3:activity:created`).
 
-This module captures the upsert/delete dance in one place so the two
-handlers stay aligned. Tweaks to the activity shape (new fields, fan-out
-rules) live here, not in each surface handler.
+Delta semantics: `newly_mentioned_user_ids` get a row + a live event;
+`removed_user_ids` have their row deleted server-side (so clearing a
+mention from a body removes the recipient's feed entry). The v3 endpoint
+keys rows on (surface, entity, recipient) so repeated body edits stay
+idempotent.
 """
 
-from flask_socketio import send
+from flask_socketio import emit
 
-from utils.callback_ack import acknowledge
+from socketio_events_v3._http import django_call, post
 from utils.custom_logger import CustomLogger
-from django_request_handlers.main_handler import methodType, http_request_with_token
 
 logger = CustomLogger.setup_logger()
+
+# The v3 socket namespace the frontend activity feed is connected to.
+V3_NAMESPACE = "/v3"
+
+# note_type (1/2/3) ⇆ surface chat_type (6/7/8).
+_NOTE_CHAT_TYPE_TO_NOTE_TYPE = {6: 1, 7: 2, 8: 3}
+
+
+def _surface_entity_key(chat_type, chat_id, task_id):
+    """Stable per-entity key the v3 endpoint uses to derive the
+    deterministic Activity PK (so re-saves don't duplicate rows)."""
+    if chat_type == 5:  # task body — keyed on the task
+        key_id = task_id if task_id is not None else chat_id
+        return f"task:{int(key_id)}"
+    note_type = _NOTE_CHAT_TYPE_TO_NOTE_TYPE.get(chat_type)
+    return f"note:{note_type}:{int(chat_id)}"
+
+
+def _build_meta(
+    *,
+    chat_type,
+    chat_id,
+    chat_name,
+    first_line_content,
+    ts_mentioned_at,
+    task_id,
+    project_id,
+    display_id,
+):
+    """Routing/render fields the FE activity adapter reads off `meta`
+    (it has no backing Message for these surfaces)."""
+    meta = {"firstLineContent": first_line_content, "tsSent": ts_mentioned_at}
+    if chat_type == 5:  # task body
+        if task_id is not None:
+            meta["taskId"] = int(task_id)
+        meta["projectId"] = int(project_id) if project_id is not None else int(chat_id)
+        meta["projectName"] = chat_name
+        if display_id:
+            meta["displayId"] = display_id
+    else:  # 6/7/8 notes — chat_id IS the note id
+        meta["noteId"] = int(chat_id)
+        meta["noteType"] = _NOTE_CHAT_TYPE_TO_NOTE_TYPE.get(chat_type)
+        meta["noteTitle"] = chat_name
+        if task_id is not None:
+            meta["taskId"] = int(task_id)
+        if project_id is not None:
+            meta["projectId"] = int(project_id)
+        if display_id:
+            meta["displayId"] = display_id
+    return meta
 
 
 def emit_mention_activity(
@@ -38,132 +93,60 @@ def emit_mention_activity(
     ts_mentioned_at,
     newly_mentioned_user_ids,
     all_mentioned_user_ids,
-    # Optional, only set for task-body activities. Notes leave these unset.
+    # NEW: recipients whose mention was removed in this edit — their row
+    # is deleted. Older callers that don't pass it just won't prune.
+    removed_user_ids=None,
+    # Optional, only set for task-body + task-note activities.
     task_id=None,
     project_id=None,
     project_name=None,
-    # Optional human-readable task id ("<project.code>-<n>") supplied by the
-    # caller (frontend already has it in scope). The REST history endpoint
-    # computes the same value at read time; surfacing it on the live
-    # broadcast lets the activity chip render the friendly id without
-    # waiting for a refetch. Null/empty falls back to "#<taskId>" via the
-    # frontend `formatTaskDisplayId` util.
     display_id=None,
 ):
-    """Upsert an ActivityFact row and broadcast to newly-mentioned users.
+    """Persist surface @mention activities to v3 and broadcast them live.
 
-    `newly_mentioned_user_ids` drives the per-user real-time toast loop;
-    `all_mentioned_user_ids` is what the persisted row stores so prior
-    recipients keep their feed entry on next reload. An empty `all_*`
-    triggers a DELETE on the activity row instead of an upsert — this is
-    how "remove every @mention from the body" cleans up.
+    `activity_id` / `message_unique_key` / `sender_user_*` /
+    `all_mentioned_user_ids` are retained in the signature for caller
+    compatibility but are no longer needed: the v3 endpoint derives the
+    actor from the authenticated token and keys rows per-recipient, so
+    the create/delete is driven purely by the `newly` / `removed` deltas.
     """
-    ACTIVITY_TYPE = 1
-
-    # When the user cleared every mention, the row must go away —
-    # otherwise previously-mentioned users would keep seeing the stale
-    # feed entry. DELETE already exists in activity_views.py and scopes
-    # by (team, activity_id) via JSON body.
-    if not all_mentioned_user_ids:
-        logger.info("emit_mention_activity: clearing %s (all mentions removed)", activity_id)
-        http_request_with_token(
-            access_token=access_token,
-            method=methodType.DELETE,
-            url="chat/activity/",
-            data={"team_id": team_id, "activity_id": activity_id},
-        )
+    newly = [str(u) for u in (newly_mentioned_user_ids or []) if u]
+    removed = [str(u) for u in (removed_user_ids or []) if u]
+    if not newly and not removed:
         return
 
-    activity = {
-        "wsType": "activity",
-        "activityId": activity_id,
-        "activityType": ACTIVITY_TYPE,
-        "chatType": chat_type,
-        "chatId": int(chat_id),
-        "chatName": chat_name,
-        "dmPartnerUserId": "",
-        "dmPartnerUserName": "",
-        "dmPartnerUserEmail": "",
-        "isThread": False,
-        "threadId": 0,
-        "messageId": 0,
-        "messageUniqueKey": message_unique_key,
-        "threadMessageUniqueKey": "",
-        "taskId": int(task_id) if task_id is not None else 0,
-        "displayId": display_id or None,
-        "projectId": int(project_id) if project_id is not None else 0,
-        "projectName": project_name or "",
-        "firstLineContent": first_line_content,
-        "latestReaction": {
-            "emoji": "",
-            "sender": {
-                "userName": "",
-                "userId": "",
-                "avatarImgPath": "",
-                "tsLastSeen": "",
-                "tsJoined": "",
-                "customStatus": "",
-            },
-            "tsSent": "",
-        },
-        "senderId": sender_user_id,
-        "senderName": sender_user_name,
-        "reactions": [],
-        "tsSent": ts_mentioned_at,
-        # Payload carries the FULL set so the activity feed shows every
-        # recipient (chat-type-agnostic mention routing in
-        # activity-handlers.ts filters by `myself ∈ mentionedUserIds`).
-        "mentionedUserIds": list(all_mentioned_user_ids),
-        "isRead": False,
-    }
-
-    # Real-time toast goes only to NEWLY-mentioned users; users already
-    # in the set saw their toast on an earlier edit. They keep their
-    # feed entry through the `all_*` write below.
-    for send_to in list(newly_mentioned_user_ids):
-        logger.debug(f"`{sender_user_id}` sent to `{send_to}`")
-        send(activity, to=send_to, callback=acknowledge)
-
-    activity_to_db = {
-        "team": team_id,
-        "activity_id": activity_id,
-        "activity_type": ACTIVITY_TYPE,
-        "chat_type": chat_type,
-        "chat_id": int(chat_id),
-        "chat_name": chat_name,
-        "dm_partner_user": None,
-        "is_thread": False,
-        "thread_id": 0,
-        "message_id": 0,
-        "message_unique_key": message_unique_key,
-        "thread_message_unique_key": None,
-        "task": int(task_id) if task_id is not None else None,
-        "project": int(project_id) if project_id is not None else None,
-        "first_line_content": first_line_content,
-        "latest_reaction": {
-            "emoji": "",
-            "sender": {
-                "userName": "",
-                "userId": "",
-                "avatarImgPath": "",
-                "tsLastSeen": "",
-                "tsJoined": "",
-                "customStatus": "",
-            },
-            "tsSent": "",
-        },
-        "latest_reaction_user": None,
-        "sender": sender_user_id,
-        "receiver": None,
-        "reactions": [],
-        # Persist the FULL set so loadActivityHistory returns the row
-        # to every prior recipient, not just the latest delta.
-        "mentioned_user_ids": list(all_mentioned_user_ids),
-    }
-
-    http_request_with_token(
-        access_token=access_token,
-        method=methodType.PUT,
-        url="chat/activity/",
-        data=activity_to_db,
+    meta = _build_meta(
+        chat_type=chat_type,
+        chat_id=chat_id,
+        chat_name=chat_name,
+        first_line_content=first_line_content,
+        ts_mentioned_at=ts_mentioned_at,
+        task_id=task_id,
+        project_id=project_id,
+        display_id=display_id,
     )
+    payload = {
+        "surface_type": chat_type,
+        "team_id": team_id,
+        "entity_key": _surface_entity_key(chat_type, chat_id, task_id),
+        "newly_mentioned_user_ids": newly,
+        "removed_user_ids": removed,
+        "meta": meta,
+    }
+
+    try:
+        resp = django_call(access_token, post, "api/v3/activities/surface/", payload)
+    except Exception as exc:  # BackendError / network — never crash the handler
+        logger.warning("emit_mention_activity: v3 surface persist failed: %s", exc)
+        return
+
+    activities = (resp or {}).get("activities", []) if isinstance(resp, dict) else []
+    # Live push to each newly-mentioned recipient. (Removals aren't
+    # broadcast — the row is gone and the FE drops it on next feed load,
+    # matching the legacy behaviour.)
+    for activity in activities:
+        recipient = activity.get("recipientUserId")
+        if not recipient:
+            continue
+        logger.debug("activity.created → user:%s (surface=%s)", recipient, chat_type)
+        emit("activity.created", activity, to=f"user:{recipient}", namespace=V3_NAMESPACE)

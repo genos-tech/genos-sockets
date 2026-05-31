@@ -40,13 +40,9 @@ for _lib in ("werkzeug", "engineio", "socketio"):
 from socketio_events.connect_handlers import register_connect_events
 from socketio_events.heartbeat_handlers import register_heartbeat_events
 from socketio_events.disconnect_handlers import register_disconnect_events
-from socketio_events.join_handlers import register_join_events
 from socketio_events.join_team_request_handlers import register_join_team_request_events
 from socketio_events.join_project_request_handlers import register_join_project_request_events
-from socketio_events.message_handlers import register_message_events
 from socketio_events.task_comment_handlers import register_task_comment_events
-from socketio_events.thread_message_handlers import register_thread_message_events
-from socketio_events.message_reaction_handlers import register_message_reaction_events
 from socketio_events.task_comment_reaction_handlers import (
     register_task_comment_reaction_events,
 )
@@ -63,6 +59,7 @@ from socketio_events.approve_join_gm_request_handlers import (
 from socketio_events.task_body_mention_handlers import register_task_body_mention_events
 from socketio_events.note_mention_handlers import register_note_mention_events
 from socketio_events.reject_request_handlers import register_reject_request_events
+from socketio_events_v3 import register_v3_events
 
 logger = CustomLogger.setup_logger()
 
@@ -99,16 +96,15 @@ def index():
     return {"service": "chat-app-flask", "status": "ok"}, 200
 
 
-# Register socket handlers
+# Register socket handlers. Legacy chat handlers (`message`,
+# `thread_message`, `message_reaction`, `join`) were deleted in Phase 2
+# of the legacy-chat retirement — the v3 namespace below replaces all
+# of them.
 register_connect_events(socketio)
 register_disconnect_events(socketio)
-register_join_events(socketio)
 register_join_team_request_events(socketio)
 register_join_project_request_events(socketio)
-register_message_events(socketio)
 register_task_comment_events(socketio)
-register_thread_message_events(socketio)
-register_message_reaction_events(socketio)
 register_task_comment_reaction_events(socketio)
 register_heartbeat_events(socketio)
 register_approve_join_team_request_events(socketio)
@@ -118,6 +114,10 @@ register_approve_join_gm_request_events(socketio)
 register_task_body_mention_events(socketio)
 register_note_mention_events(socketio)
 register_reject_request_events(socketio)
+
+# Unified v3 messaging handlers — registered on the `/v3` namespace so
+# they live parallel to the legacy `/` events without conflict.
+register_v3_events(socketio)
 
 if __name__ == "__main__":
     import os

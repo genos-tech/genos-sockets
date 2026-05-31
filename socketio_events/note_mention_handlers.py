@@ -109,6 +109,7 @@ def register_note_mention_events(socketio):
             ts_mentioned_at=ts_mentioned_at,
             newly_mentioned_user_ids=newly_mentioned_user_ids,
             all_mentioned_user_ids=all_mentioned_user_ids,
+            removed_user_ids=list(data.get("removed_user_ids") or []),
             task_id=forwarded_task_id,
             project_id=forwarded_project_id,
             display_id=forwarded_display_id,
