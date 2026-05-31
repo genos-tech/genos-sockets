@@ -37,6 +37,26 @@ def register_approve_join_gm_request_events(socketio):
                 data={"item_id": item_id},
             )
 
+            # The `gm/join/fromInbox/` Django route was removed in the v3
+            # cutover, and GM-join is currently broken at the source (the
+            # join request carries gm_id=0 because v3 GM channels have no
+            # `legacy_chat_id`). `http_request_with_token` returns an
+            # {"error": ...} dict on the resulting 404 rather than raising,
+            # so without this guard the `prj_join_response["gmName"]`
+            # dereference below raises KeyError and aborts the handler.
+            # Fail gracefully until the GM-join flow is restored on v3.
+            if (
+                not isinstance(prj_join_response, dict)
+                or "error" in prj_join_response
+                or not prj_join_response.get("gmName")
+                or not prj_join_response.get("attendee")
+            ):
+                logger.error(
+                    f"approve_join_gm_request failed for item={item_id}: {prj_join_response}"
+                )
+                emit("request_error", {"message": "Failed to approve GM join request."})
+                return
+
             item_body = [
                 {
                     "type": "paragraph",
@@ -143,35 +163,9 @@ def register_approve_join_gm_request_events(socketio):
                 f"sent inbox to approver {send_body['receiver']} item={send_body['data']['itemId']}"
             )
 
-            # "Joined" message for the approved user.
-            approved_joined_msg_body = [
-                {
-                    "type": "paragraph",
-                    "props": {
-                        "textColor": "default",
-                        "textAlignment": "left",
-                        "backgroundColor": "default",
-                    },
-                    "content": [
-                        {
-                            "text": "Has joined",
-                            "type": "text",
-                            "styles": {},
-                        },
-                    ],
-                    "children": [],
-                },
-                {
-                    "type": "paragraph",
-                    "props": {
-                        "textColor": "default",
-                        "textAlignment": "left",
-                        "backgroundColor": "default",
-                    },
-                    "content": [],
-                    "children": [],
-                },
-            ]
-
-            sent_to = f"gm-{prj_join_response['gmId']}"
-            send(approved_joined_msg_body, to=sent_to, callback=acknowledge)
+            # NOTE: the legacy "Has joined" broadcast to the `gm-{gmId}`
+            # socket room was removed in the v3 cutover — those rooms no
+            # longer exist (v3 chat traffic uses the `/v3` namespace's
+            # channel rooms), and `prj_join_response['gmId']` would also
+            # KeyError here. Persisting a v3 "has joined" system message +
+            # `message.created` emit is part of the GM-join restore follow-up.
