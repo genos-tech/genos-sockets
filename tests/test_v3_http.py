@@ -1,0 +1,319 @@
+"""Unit tests for `socketio_events_v3/_http.py`.
+
+These are pure-function tests of `django_call` and `_derive_django_host`.
+There is no SocketIO app, no test client, and no connect harness here —
+`django_call` is exercised directly with the pooled `requests.Session`
+(`socketio_events_v3._http._session`) mocked out, and
+`_derive_django_host` is exercised by manipulating the environment.
+
+Key branches covered (each maps to a real branch in the source):
+  * non-2xx response            -> BackendError with `"{status}: {detail}"`
+  * non-2xx with non-JSON body  -> BackendError off `response.text`
+  * 204 / empty 2xx body        -> None
+  * non-JSON 2xx body           -> BackendError "Django returned non-JSON 2xx"
+  * sole `{"error": ...}` 2xx   -> BackendError (str(error), no status prefix)
+  * `{"error":..., other}` 2xx  -> returned as-is (the len==1 discriminator)
+  * network exception           -> BackendError "Network error contacting Django"
+  * bearer-prefix idempotence   -> "Bearer x" kept, raw "x" prefixed
+  * PATCH dispatch              -> routed through `_session.request("PATCH", ...)`
+  * `_derive_django_host`       -> strips /api/v{1,2,3}; DJANGO_HOST wins.
+
+Footgun avoided: the module exports a verb named `patch` that would shadow
+`unittest.mock.patch`, so we import the module as `_http` and reference
+`_http.get`/`_http.patch` etc. rather than `from ... import patch`.
+"""
+
+import os
+import unittest
+from unittest import mock
+
+import requests
+
+import socketio_events_v3._http as _http
+from socketio_events_v3._helpers import BackendError
+
+
+def _make_response(*, ok=True, status_code=200, content=b"{}", json_value=None, json_error=False, text=""):
+    """Build a fake `requests.Response`-like object with every branch-
+    relevant attribute set explicitly. Mock defaults are truthy, so we
+    never leave `.ok` / `.content` / `.status_code` unset."""
+    resp = mock.Mock()
+    resp.ok = ok
+    resp.status_code = status_code
+    resp.content = content
+    resp.text = text
+    if json_error:
+        resp.json.side_effect = ValueError("no json")
+    else:
+        resp.json.return_value = json_value
+    return resp
+
+
+class TestDjangoCallErrors(unittest.TestCase):
+    """Non-2xx and malformed-body branches all raise BackendError."""
+
+    def test_non_2xx_raises_backend_error_with_status_and_detail(self):
+        resp = _make_response(ok=False, status_code=400, content=b'{"detail":"bad"}',
+                              json_value={"detail": "bad"})
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", _http.get, "api/v3/channels/")
+        # Format is "{status}: {msg}", msg pulled from detail.
+        self.assertEqual(str(cm.exception), "400: bad")
+
+    def test_non_2xx_prefers_error_key_over_detail(self):
+        # `body.get("error") or body.get("detail")` — error wins.
+        resp = _make_response(ok=False, status_code=422, content=b"{...}",
+                              json_value={"error": "nope", "detail": "ignored"})
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertEqual(str(cm.exception), "422: nope")
+
+    def test_non_2xx_falls_back_to_status_when_no_error_or_detail(self):
+        resp = _make_response(ok=False, status_code=503, content=b"{}",
+                              json_value={"something": "else"})
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertEqual(str(cm.exception), "503: HTTP 503")
+
+    def test_non_2xx_non_json_body_falls_back_to_text(self):
+        # body parse fails -> {"detail": response.text}
+        resp = _make_response(ok=False, status_code=500, content=b"<html>boom</html>",
+                              json_error=True, text="<html>boom</html>")
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertEqual(str(cm.exception), "500: <html>boom</html>")
+
+    def test_network_error_raises_backend_error(self):
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.side_effect = requests.exceptions.ConnectionError("refused")
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertIn("Network error contacting Django", str(cm.exception))
+        self.assertIn("refused", str(cm.exception))
+
+
+class TestDjangoCallEmptyBodies(unittest.TestCase):
+    """204 and empty-content 2xx are valid successes returning None."""
+
+    def test_204_returns_none(self):
+        # status 204 short-circuits even before checking content.
+        resp = _make_response(ok=True, status_code=204, content=b"")
+        with mock.patch.object(_http, "_session") as sess:
+            sess.request.return_value = resp
+            result = _http.django_call("tok", _http.delete, "api/v3/messages/m-1/")
+        self.assertIsNone(result)
+        # json() must never be consulted on a 204.
+        resp.json.assert_not_called()
+
+    def test_empty_200_body_returns_none(self):
+        # 200 but no content -> `not response.content` branch (distinct
+        # from the 204 branch). Explicit empty bytes is essential here.
+        resp = _make_response(ok=True, status_code=200, content=b"")
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            result = _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertIsNone(result)
+        resp.json.assert_not_called()
+
+
+class TestDjangoCall2xxBodies(unittest.TestCase):
+    """2xx-with-body branches: parse, non-JSON, and the sole-error shape."""
+
+    def test_happy_path_returns_parsed_json(self):
+        resp = _make_response(ok=True, status_code=200, content=b'{"id":"m-1"}',
+                              json_value={"id": "m-1", "channelId": "c-1"})
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            result = _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertEqual(result, {"id": "m-1", "channelId": "c-1"})
+
+    def test_list_body_returned_as_is(self):
+        # A list payload is not a dict, so the sole-error check is skipped.
+        resp = _make_response(ok=True, status_code=200, content=b"[]",
+                              json_value=[{"a": 1}, {"b": 2}])
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            result = _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertEqual(result, [{"a": 1}, {"b": 2}])
+
+    def test_non_json_2xx_raises_backend_error(self):
+        resp = _make_response(ok=True, status_code=200, content=b"<html>",
+                              json_error=True)
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertIn("Django returned non-JSON 2xx", str(cm.exception))
+
+    def test_sole_error_key_2xx_raises_backend_error_without_status_prefix(self):
+        # `{"error": ...}` as the ONLY key -> BackendError(str(error)).
+        # Note: no "HTTP nnn:" prefix here, unlike the non-2xx branch.
+        resp = _make_response(ok=True, status_code=200, content=b'{"error":"validation blew up"}',
+                              json_value={"error": "validation blew up"})
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertEqual(str(cm.exception), "validation blew up")
+
+    def test_error_key_plus_other_keys_is_returned_not_raised(self):
+        # len(payload) != 1 -> the discriminator does NOT fire; the dict
+        # is returned as a normal success body.
+        body = {"error": "field issue", "data": {"ok": 1}}
+        resp = _make_response(ok=True, status_code=200, content=b"{...}",
+                              json_value=body)
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            result = _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertEqual(result, body)
+
+
+class TestDjangoCallDispatchAndHeaders(unittest.TestCase):
+    """Header construction, URL building, and verb dispatch."""
+
+    def _ok_resp(self):
+        return _make_response(ok=True, status_code=200, content=b"{}", json_value={})
+
+    def test_bearer_prefix_is_idempotent(self):
+        resp = self._ok_resp()
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            _http.django_call("Bearer tok", _http.get, "api/v3/x/")
+        headers = sess.get.call_args.kwargs["headers"]
+        # Already prefixed -> not doubled.
+        self.assertEqual(headers["Authorization"], "Bearer tok")
+        self.assertEqual(headers["Content-Type"], "application/json")
+
+    def test_raw_token_gets_bearer_prefix(self):
+        resp = self._ok_resp()
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            _http.django_call("rawtoken", _http.get, "api/v3/x/")
+        headers = sess.get.call_args.kwargs["headers"]
+        self.assertEqual(headers["Authorization"], "Bearer rawtoken")
+
+    def test_leading_slash_in_url_is_stripped(self):
+        resp = self._ok_resp()
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            _http.django_call("tok", _http.get, "/api/v3/channels/")
+        called_url = sess.get.call_args.args[0]
+        # Exactly one slash between host and path.
+        self.assertEqual(called_url, f"{_http.DJANGO_HOST}/api/v3/channels/")
+
+    def test_get_passes_queries_as_params(self):
+        resp = self._ok_resp()
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            _http.django_call("tok", _http.get, "api/v3/x/", queries={"since": "t0"})
+        self.assertEqual(sess.get.call_args.kwargs["params"], {"since": "t0"})
+        # GET goes through `.get`, never `.request`.
+        sess.request.assert_not_called()
+
+    def test_patch_dispatches_through_session_request(self):
+        resp = _make_response(ok=True, status_code=200, content=b"{}", json_value={"ok": 1})
+        with mock.patch.object(_http, "_session") as sess:
+            sess.request.return_value = resp
+            result = _http.django_call("tok", _http.patch, "api/v3/messages/m-1/",
+                                       data={"body": "edited"})
+        # PATCH is the verb the legacy methodType enum lacks; it must route
+        # through `_session.request("PATCH", ...)`, not `_session.get`.
+        self.assertEqual(result, {"ok": 1})
+        sess.get.assert_not_called()
+        verb = sess.request.call_args.args[0]
+        self.assertEqual(verb, "PATCH")
+        self.assertEqual(sess.request.call_args.kwargs["json"], {"body": "edited"})
+
+    def test_post_dispatches_through_session_request(self):
+        resp = _make_response(ok=True, status_code=201, content=b'{"id":"m-1"}',
+                              json_value={"id": "m-1"})
+        with mock.patch.object(_http, "_session") as sess:
+            sess.request.return_value = resp
+            _http.django_call("tok", _http.post, "api/v3/messages/", data={"body": "hi"})
+        self.assertEqual(sess.request.call_args.args[0], "POST")
+
+    def test_post_with_no_data_sends_empty_json_dict(self):
+        # `json=data or {}` — None data becomes {}.
+        resp = _make_response(ok=True, status_code=200, content=b"{}", json_value={})
+        with mock.patch.object(_http, "_session") as sess:
+            sess.request.return_value = resp
+            _http.django_call("tok", _http.post, "api/v3/x/")
+        self.assertEqual(sess.request.call_args.kwargs["json"], {})
+
+    def test_unsupported_method_raises_backend_error(self):
+        # A verb the dispatcher doesn't know about -> BackendError before
+        # any session call.
+        bogus = _http._Verb("OPTIONS")
+        with mock.patch.object(_http, "_session") as sess:
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", bogus, "api/v3/x/")
+        self.assertIn("Unsupported method", str(cm.exception))
+        sess.get.assert_not_called()
+        sess.request.assert_not_called()
+
+
+class TestDeriveDjangoHost(unittest.TestCase):
+    """`_derive_django_host` env-based host resolution. Reads env at call
+    time; the module-level DJANGO_HOST constant is frozen at import and is
+    not what we exercise here."""
+
+    def test_explicit_django_host_wins_and_is_rstripped(self):
+        with mock.patch.dict(os.environ, {"DJANGO_HOST": "http://host:9000/"}, clear=False):
+            self.assertEqual(_http._derive_django_host(), "http://host:9000")
+
+    def test_explicit_django_host_short_circuits_baseurl(self):
+        with mock.patch.dict(
+            os.environ,
+            {"DJANGO_HOST": "http://explicit:1/", "DJANGO_BASEURL": "http://other:2/api/v2"},
+            clear=False,
+        ):
+            self.assertEqual(_http._derive_django_host(), "http://explicit:1")
+
+    def _without_django_host(self, baseurl):
+        env = dict(os.environ)
+        env.pop("DJANGO_HOST", None)
+        env["DJANGO_BASEURL"] = baseurl
+        return mock.patch.dict(os.environ, env, clear=True)
+
+    def test_strips_api_v2_suffix(self):
+        with self._without_django_host("http://localhost:8890/api/v2"):
+            self.assertEqual(_http._derive_django_host(), "http://localhost:8890")
+
+    def test_strips_api_v3_suffix(self):
+        with self._without_django_host("http://localhost:8890/api/v3"):
+            self.assertEqual(_http._derive_django_host(), "http://localhost:8890")
+
+    def test_strips_api_v1_suffix(self):
+        with self._without_django_host("http://localhost:8890/api/v1"):
+            self.assertEqual(_http._derive_django_host(), "http://localhost:8890")
+
+    def test_no_suffix_baseurl_falls_through_with_rstrip(self):
+        with self._without_django_host("http://localhost:8890/"):
+            self.assertEqual(_http._derive_django_host(), "http://localhost:8890")
+
+    def test_default_baseurl_used_when_nothing_set(self):
+        # Neither env var set -> default "http://localhost:8890/api/v2",
+        # then /api/v2 stripped.
+        env = dict(os.environ)
+        env.pop("DJANGO_HOST", None)
+        env.pop("DJANGO_BASEURL", None)
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(_http._derive_django_host(), "http://localhost:8890")
+
+    def test_trailing_slash_defeats_suffix_strip(self):
+        # `/api/v2/` (trailing slash) does NOT match the bare `/api/v2`
+        # suffix, so the strip loop misses and rstrip("/") is applied.
+        with self._without_django_host("http://localhost:8890/api/v2/"):
+            self.assertEqual(_http._derive_django_host(), "http://localhost:8890/api/v2")
+
+
+if __name__ == "__main__":
+    unittest.main()
