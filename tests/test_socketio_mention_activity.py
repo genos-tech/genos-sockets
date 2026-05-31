@@ -111,6 +111,76 @@ class TestTaskBodyMentionActivity(unittest.TestCase):
             self.assertEqual(c.kwargs["namespace"], "/v3")
         client.disconnect()
 
+    @patch("utils.activity_emitter.emit")
+    @patch("utils.activity_emitter.django_call")
+    def test_legacy_single_list_maps_to_newly_and_all(self, mock_django_call, mock_emit):
+        # Legacy clients send only `mentioned_user_ids` (neither
+        # `newly_*` nor `all_*`). The handler treats that single list as
+        # BOTH newly and all, so the surface POST's newly list mirrors it.
+        from socketio_events.task_body_mention_handlers import (
+            register_task_body_mention_events,
+        )
+
+        mock_django_call.return_value = {"activities": [{"recipientUserId": "u2", "id": "a1"}]}
+        app, sio = _make_app(register_task_body_mention_events)
+        client = _connect(sio, app)
+        client.emit(
+            "task_body_mention",
+            {
+                "task_id": 42,
+                "task_title": "t",
+                "project_id": 7,
+                "project_name": "P",
+                "ts_mentioned_at": "t",
+                "mentioned_user_ids": ["u2", "u3"],  # legacy single list
+                # no newly_/all_ keys → exercises the legacy else-branch
+            },
+        )
+        self.assertEqual(mock_django_call.call_count, 1)
+        _t, _v, _url, payload = mock_django_call.call_args.args
+        self.assertEqual(sorted(payload["newly_mentioned_user_ids"]), ["u2", "u3"])
+        client.disconnect()
+
+    @patch("utils.activity_emitter.emit")
+    @patch("utils.activity_emitter.django_call")
+    @patch("socketio_events.task_body_mention_handlers.resolve_groups")
+    def test_group_mentions_resolve_and_merge_into_recipients(
+        self, mock_resolve, mock_django_call, mock_emit
+    ):
+        # A direct socket call carrying mentioned_group_ids: resolve_groups
+        # returns {group_id: [member_ids]}; the handler flattens those member
+        # lists and unions them with the direct mentions. (Regression guard:
+        # this path previously raised `TypeError: set | dict`.)
+        from socketio_events.task_body_mention_handlers import (
+            register_task_body_mention_events,
+        )
+
+        mock_resolve.return_value = {"5": ["u9", "u10"]}
+        mock_django_call.return_value = {"activities": []}
+        app, sio = _make_app(register_task_body_mention_events)
+        client = _connect(sio, app)
+        client.emit(
+            "task_body_mention",
+            {
+                "task_id": 42,
+                "task_title": "t",
+                "project_id": 7,
+                "project_name": "P",
+                "ts_mentioned_at": "t",
+                "newly_mentioned_user_ids": ["u2"],
+                "all_mentioned_user_ids": ["u2"],
+                "mentioned_group_ids": [5],
+            },
+        )
+        # Group ids are str-coerced into the resolve_groups arg set.
+        mock_resolve.assert_called_once()
+        self.assertEqual(mock_resolve.call_args.args[1], {"5"})
+        self.assertEqual(mock_django_call.call_count, 1)
+        _t, _v, _url, payload = mock_django_call.call_args.args
+        # direct u2 + group-resolved u9, u10, deduped.
+        self.assertEqual(sorted(payload["newly_mentioned_user_ids"]), ["u10", "u2", "u9"])
+        client.disconnect()
+
 
 class TestNoteMentionActivity(unittest.TestCase):
     @patch("utils.activity_emitter.emit")
@@ -159,6 +229,94 @@ class TestNoteMentionActivity(unittest.TestCase):
         self.assertEqual(len(_activity_emits(mock_emit)), 0)
         client.disconnect()
 
+    @patch("utils.activity_emitter.emit")
+    @patch("utils.activity_emitter.django_call")
+    def test_unknown_note_type_is_noop(self, mock_django_call, mock_emit):
+        # note_type parses as an int but isn't in {1,2,3} -> no surface
+        # chat_type -> early return (distinct from the missing-key return).
+        from socketio_events.note_mention_handlers import register_note_mention_events
+
+        app, sio = _make_app(register_note_mention_events)
+        client = _connect(sio, app)
+        client.emit(
+            "note_mention",
+            {
+                "note_type": 99,
+                "note_id": 1,
+                "newly_mentioned_user_ids": ["u2"],
+                "all_mentioned_user_ids": ["u2"],
+            },
+        )
+        self.assertEqual(mock_django_call.call_count, 0)
+        self.assertEqual(len(_activity_emits(mock_emit)), 0)
+        client.disconnect()
+
+    @patch("utils.activity_emitter.emit")
+    @patch("utils.activity_emitter.django_call")
+    def test_task_note_unparseable_fk_is_swallowed_and_still_persists(
+        self, mock_django_call, mock_emit
+    ):
+        # A task note (note_type=2) forwards project_id/task_id. If they're
+        # non-numeric, the int() parse raises ValueError, which the handler
+        # catches and nulls out — the surface persist still proceeds.
+        from socketio_events.note_mention_handlers import register_note_mention_events
+
+        mock_django_call.return_value = {"activities": [{"recipientUserId": "u2", "id": "a1"}]}
+        app, sio = _make_app(register_note_mention_events)
+        client = _connect(sio, app)
+        client.emit(
+            "note_mention",
+            {
+                "note_type": 2,
+                "note_id": 55,
+                "note_title": "N",
+                "newly_mentioned_user_ids": ["u2"],
+                "all_mentioned_user_ids": ["u2"],
+                "project_id": "not-an-int",  # int() -> ValueError -> swallowed
+                "task_id": "also-bad",
+            },
+        )
+        # The persist is unaffected by the bad FK values.
+        self.assertEqual(mock_django_call.call_count, 1)
+        _t, _v, url, payload = mock_django_call.call_args.args
+        self.assertEqual(url, "api/v3/activities/surface/")
+        self.assertEqual(payload["entity_key"], "note:2:55")
+        # project/task ids were nulled out, so they don't appear in meta.
+        self.assertNotIn("projectId", payload["meta"])
+        self.assertNotIn("taskId", payload["meta"])
+        client.disconnect()
+
+    @patch("utils.activity_emitter.emit")
+    @patch("utils.activity_emitter.django_call")
+    @patch("socketio_events.note_mention_handlers.resolve_groups")
+    def test_group_mentions_resolve_and_merge_into_recipients(
+        self, mock_resolve, mock_django_call, mock_emit
+    ):
+        # Same group-resolution fan-out as task body: resolve_groups returns
+        # {group_id: [member_ids]}, flattened + unioned with direct mentions.
+        # (Regression guard: previously raised `TypeError: set | dict`.)
+        from socketio_events.note_mention_handlers import register_note_mention_events
+
+        mock_resolve.return_value = {"5": ["u9"]}
+        mock_django_call.return_value = {"activities": []}
+        app, sio = _make_app(register_note_mention_events)
+        client = _connect(sio, app)
+        client.emit(
+            "note_mention",
+            {
+                "note_type": 1,
+                "note_id": 55,
+                "newly_mentioned_user_ids": ["u2"],
+                "all_mentioned_user_ids": ["u2"],
+                "mentioned_group_ids": [5],
+            },
+        )
+        mock_resolve.assert_called_once()
+        self.assertEqual(mock_django_call.call_count, 1)
+        _t, _v, _url, payload = mock_django_call.call_args.args
+        self.assertEqual(sorted(payload["newly_mentioned_user_ids"]), ["u2", "u9"])
+        client.disconnect()
+
 
 class TestTaskCommentMentionActivity(unittest.TestCase):
     # task_comment bypasses utils.activity_emitter entirely: it emits via
@@ -194,6 +352,55 @@ class TestTaskCommentMentionActivity(unittest.TestCase):
             },
         )
 
+        emitted = _activity_emits(mock_emit)
+        self.assertEqual(len(emitted), 1)
+        self.assertEqual(emitted[0].kwargs["to"], "user:u2")
+        self.assertEqual(emitted[0].kwargs["namespace"], "/v3")
+        client.disconnect()
+
+    @patch("socketio_events.task_comment_handlers.emit")
+    @patch("socketio_events.task_comment_handlers.update_task_comment_mentions")
+    @patch("socketio_events.task_comment_handlers.http_request_with_token")
+    def test_comment_put_edits_via_update_mentions(self, mock_http, mock_update, mock_emit):
+        # The PUT (edit) branch proxies a PUT to task/comment/ and routes
+        # the mention diff through update_task_comment_mentions (NOT the
+        # new_* path used by POST). The _v3_activities fan-out is shared.
+        from socketio_events.task_comment_handlers import register_task_comment_events
+
+        mock_http.return_value = {
+            "comment_id": 99,
+            "comment_body": "edited @u2",
+            "ts_sent_at": "t",
+            "ts_updated_at": "t2",
+            "sender": "u1",
+            "_v3_activities": [{"recipientUserId": "u2", "id": "a1"}],
+        }
+        mock_update.return_value = (["u3"], ["u2"])  # (deleted, mentioned)
+
+        app, sio = _make_app(register_task_comment_events)
+        client = _connect(sio, app)
+        client.emit(
+            "task_comment",
+            {
+                "method_type": methodType.PUT.value,
+                "task_id": 42,
+                "comment_id": 99,
+                "project_id": 7,
+                "project_name": "Proj",
+                "is_private": True,
+                "comment_body": "edited @u2",
+            },
+        )
+
+        # Django edit proxied as a PUT to the comment endpoint.
+        self.assertEqual(mock_http.call_count, 1)
+        kw = mock_http.call_args.kwargs
+        self.assertEqual(kw["method"], methodType.PUT)
+        self.assertEqual(kw["url"], "task/comment/")
+        self.assertEqual(kw["data"]["comment_id"], 99)
+        # Edit path uses the update (diff) mention helper.
+        mock_update.assert_called_once()
+        # _v3_activities still fan out to the recipient's /v3 user room.
         emitted = _activity_emits(mock_emit)
         self.assertEqual(len(emitted), 1)
         self.assertEqual(emitted[0].kwargs["to"], "user:u2")

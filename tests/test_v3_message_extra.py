@@ -2,7 +2,7 @@
 `test_socketio_events_v3.py` (which covers `message.send` happy-path +
 BACKEND_ERROR).
 
-This module fills the gaps for the other two mutation events:
+This module fills the gaps for the remaining mutation-event branches:
 
   * `message.edit` — validation (missing `message_id`, non-list `body`),
     the `message.updated` broadcast (room derived from the *server*
@@ -15,6 +15,12 @@ This module fills the gaps for the other two mutation events:
     message echo), the no-`data` success ack, the thread-parent
     `message.reply_count_changed` delta when `parent_id` is set, and the
     non-fatal parent-fetch failure path.
+  * `message.send` — the branches beyond the happy-path/BACKEND_ERROR
+    already in test_socketio_events_v3.py: non-list `body` validation, the
+    per-recipient `activity.created` fan-out (incl. the recipient-less skip
+    and stripping the internal `_v3_activities` key from the channel
+    broadcast), and the thread `message.reply_count_changed` delta (+ its
+    non-fatal parent-fetch failure), symmetric to the delete path.
 
 Notes from reading the source:
   * The delete handler's docstring says it broadcasts `message.updated`
@@ -440,6 +446,163 @@ class TestMessageDelete(unittest.TestCase):
 
         received = client.get_received(namespace="/v3")
         self.assertEqual(len(_by_name(received, "message.deleted")), 1)
+        self.assertEqual(len(_by_name(received, "message.reply_count_changed")), 0)
+        client.disconnect(namespace="/v3")
+
+
+# ---- message.send (activity fan-out + thread reply-count) ------------------
+
+
+class TestMessageSend(unittest.TestCase):
+    """Send-path branches beyond the happy-path + BACKEND_ERROR already in
+    test_socketio_events_v3.py: non-list body validation, the per-recipient
+    activity.created fan-out (with the recipient-less skip + internal-key
+    strip), and the thread reply_count_changed delta (+ non-fatal parent
+    fetch failure)."""
+
+    def setUp(self):
+        self.app, self.sio = create_v3_app()
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
+    def test_send_non_list_body_validation_failed(self, mock_msg, mock_connect):
+        mock_connect.side_effect = connect_dispatch(channels=[])
+        client = v3_connect(self.sio, self.app)
+
+        ack = client.emit(
+            "message.send",
+            {"channel_id": "c-1", "body": "not-a-list", "correlation_id": "send-2"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertFalse(ack["ok"])
+        self.assertEqual(ack["code"], "VALIDATION_FAILED")
+        self.assertIn("body", ack["message"])
+        self.assertEqual(ack["correlation_id"], "send-2")
+        # No Django call on a validation failure.
+        mock_msg.assert_not_called()
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
+    def test_send_broadcasts_activity_created_and_strips_internal_key(
+        self, mock_msg, mock_connect
+    ):
+        # Connected as u1 (harness default) → joined BOTH user:u1 and
+        # channel:2:c-1, so this client observes the channel broadcast and
+        # the activity routed to its own user room.
+        mock_connect.side_effect = connect_dispatch(channels=[{"id": "c-1", "kind": 2}])
+        # Django returns the created message carrying the internal
+        # _v3_activities payload. One activity targets u1 (this client's user
+        # room); one has NO recipientUserId and must be skipped.
+        mock_msg.return_value = {
+            "id": "m-1",
+            "channelKind": 2,
+            "channelId": "c-1",
+            "_v3_activities": [
+                {"id": "a-1", "recipientUserId": "u1"},
+                {"id": "a-2"},  # no recipientUserId → skipped by the guard
+            ],
+        }
+        client = v3_connect(self.sio, self.app)
+
+        ack = client.emit(
+            "message.send",
+            {"channel_id": "c-1", "body": [{"type": "p"}], "correlation_id": "send-act"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+        # The internal key is stripped from BOTH the ack data and the channel
+        # broadcast — it's only for the Django→Flask hop.
+        self.assertNotIn("_v3_activities", ack["data"])
+
+        received = client.get_received(namespace="/v3")
+        created = _by_name(received, "message.created")
+        self.assertEqual(len(created), 1)
+        self.assertNotIn("_v3_activities", created[0]["args"][0])
+        # Exactly one activity.created — the recipient-less activity was skipped.
+        activities = _by_name(received, "activity.created")
+        self.assertEqual(len(activities), 1)
+        act = activities[0]["args"][0]
+        self.assertEqual(act["id"], "a-1")
+        self.assertEqual(act["correlation_id"], "send-act")
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
+    def test_send_thread_reply_broadcasts_reply_count_changed(self, mock_msg, mock_connect):
+        # Sending a thread reply: two Django calls in order —
+        #   1) POST create the reply (returns the created message)
+        #   2) GET the parent (returns the fresh parent with replyCount)
+        # → broadcasts the narrow message.reply_count_changed delta alongside
+        # the message.created for the reply. Symmetric to the delete path.
+        mock_connect.side_effect = connect_dispatch(channels=[{"id": "c-1", "kind": 2}])
+        mock_msg.side_effect = [
+            {"id": "m-reply", "channelKind": 2, "channelId": "c-1"},  # POST create
+            {"channelId": "c-1", "channelKind": 2, "replyCount": 5},  # GET parent
+        ]
+        client = v3_connect(self.sio, self.app)
+
+        ack = client.emit(
+            "message.send",
+            {
+                "channel_id": "c-1",
+                "body": [{"type": "p"}],
+                "parent_id": "m-parent",
+                "correlation_id": "send-thread",
+            },
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+
+        received = client.get_received(namespace="/v3")
+        self.assertEqual(len(_by_name(received, "message.created")), 1)
+        delta = _by_name(received, "message.reply_count_changed")
+        self.assertEqual(len(delta), 1)
+        payload = delta[0]["args"][0]
+        # The delta carries the PARENT's id (not the reply's) + fresh count.
+        self.assertEqual(payload["id"], "m-parent")
+        self.assertEqual(payload["channelId"], "c-1")
+        self.assertEqual(payload["channelKind"], 2)
+        self.assertEqual(payload["replyCount"], 5)
+        self.assertEqual(payload["correlation_id"], "send-thread")
+        # No full parent re-broadcast (the documented anti-clobber choice).
+        self.assertEqual(len(_by_name(received, "message.updated")), 0)
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
+    def test_send_parent_fetch_failure_is_non_fatal(self, mock_msg, mock_connect):
+        from socketio_events_v3._helpers import BackendError
+
+        # The reply POST succeeds but the follow-up parent GET fails. The
+        # handler swallows it (logs a warning): the send still acks ok, the
+        # reply's message.created still broadcasts, and NO reply-count delta
+        # is emitted.
+        mock_connect.side_effect = connect_dispatch(channels=[{"id": "c-1", "kind": 2}])
+        mock_msg.side_effect = [
+            {"id": "m-reply", "channelKind": 2, "channelId": "c-1"},  # POST create
+            BackendError("500: parent fetch broke"),  # GET parent fails
+        ]
+        client = v3_connect(self.sio, self.app)
+
+        ack = client.emit(
+            "message.send",
+            {
+                "channel_id": "c-1",
+                "body": [{"type": "p"}],
+                "parent_id": "m-parent",
+                "correlation_id": "send-nf",
+            },
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+        self.assertEqual(ack["correlation_id"], "send-nf")
+        received = client.get_received(namespace="/v3")
+        self.assertEqual(len(_by_name(received, "message.created")), 1)
         self.assertEqual(len(_by_name(received, "message.reply_count_changed")), 0)
         client.disconnect(namespace="/v3")
 
