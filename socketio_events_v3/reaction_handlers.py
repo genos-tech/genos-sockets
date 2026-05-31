@@ -29,7 +29,7 @@ from socketio_events_v3._helpers import (
     room_for_channel,
     with_ack,
 )
-from socketio_events_v3._http import django_call, delete, post
+from socketio_events_v3._http import delete, django_call, post
 
 
 def register_reaction_events(socketio, namespace):

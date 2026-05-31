@@ -41,7 +41,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from tests._v3_harness import create_v3_app, v3_connect, connect_dispatch
+from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
 
 
 def _by_name(received, name):

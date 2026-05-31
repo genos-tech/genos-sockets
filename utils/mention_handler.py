@@ -2,7 +2,7 @@ import sys
 
 sys.path.append("..")
 
-from django_request_handlers.main_handler import methodType, http_request_with_token
+from django_request_handlers.main_handler import http_request_with_token, methodType
 
 
 class extractMentions:

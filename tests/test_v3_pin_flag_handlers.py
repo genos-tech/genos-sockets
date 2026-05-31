@@ -31,9 +31,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect  # noqa: E402
-
 from socketio_events_v3._helpers import BackendError, room_for_user  # noqa: E402
+
+from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect  # noqa: E402
 
 
 def _no_token_request(user_id="u1"):

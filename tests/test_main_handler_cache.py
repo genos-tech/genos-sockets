@@ -17,10 +17,10 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from django_request_handlers.main_handler import (
-    cached_get,
-    invalidate_cache,
     _cache_30s,
     _cache_60s,
+    cached_get,
+    invalidate_cache,
 )
 
 HANDLER = "django_request_handlers.main_handler.http_request_with_token"

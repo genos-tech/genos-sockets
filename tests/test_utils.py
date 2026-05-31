@@ -1,23 +1,21 @@
 """Tests for backend utility modules."""
 
-import unittest
-from datetime import datetime, timezone
-
-import sys
 import os
+import sys
+import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from utils.common import (
-    get_utc_now_millisec_str,
-    get_jst_now_millisec_str,
-    get_jst_now_without_millisec_str,
-    get_utc_now_str,
-    extract_ts_without_msec,
-    extract_ts_without_date_and_seconds,
     clean_string,
+    extract_ts_without_date_and_seconds,
+    extract_ts_without_msec,
     generate_chat_group_email,
     generate_first_line,
+    get_jst_now_millisec_str,
+    get_jst_now_without_millisec_str,
+    get_utc_now_millisec_str,
+    get_utc_now_str,
 )
 
 

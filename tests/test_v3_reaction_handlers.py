@@ -28,9 +28,9 @@ are asserted by spying the handler module's `emit`.
 import unittest
 from unittest.mock import patch
 
-from tests._v3_harness import create_v3_app, v3_connect, connect_dispatch
 from socketio_events_v3._helpers import BackendError
 
+from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
 
 # Server-derived channel: the client connects as a member of THIS channel,
 # so a broadcast routed here is observable via get_received().

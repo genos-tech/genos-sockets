@@ -3,8 +3,6 @@ import sys
 sys.path.append("..")
 
 from flask import request
-
-
 from utils.custom_logger import CustomLogger
 
 logger = CustomLogger.setup_logger()
