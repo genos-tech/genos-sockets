@@ -1,0 +1,10 @@
+[run]
+# app.py monkey-patches gevent at import time and is exercised by the CI
+# import-smoke step in a fresh process, not under pytest.
+omit =
+    app.py
+    tests/*
+    */custom_logger.py
+
+[report]
+show_missing = True

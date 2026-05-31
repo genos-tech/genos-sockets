@@ -95,7 +95,7 @@ def register_task_comment_reaction_events(socketio):
             "isThread": False,
             "threadId": 0,
             "messageId": int(response["comment_id"]),
-            "messageUniqueKey": f"{data["project_id"]}-{data["task_id"]}",
+            "messageUniqueKey": f"{data['project_id']}-{data['task_id']}",
             "threadMessageUniqueKey": "",
             "taskId": int(data["task_id"]) if data["task_id"] else None,
             # Human-readable task id forwarded from the client; see
@@ -124,7 +124,7 @@ def register_task_comment_reaction_events(socketio):
             "isRead": False,
         }
 
-        send_to = f"prj-{data["project_id"]}"
+        send_to = f"prj-{data['project_id']}"
         logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
         send(activity, to=send_to, callback=acknowledge)
 
@@ -161,7 +161,7 @@ def register_task_comment_reaction_events(socketio):
                 "is_thread": False,
                 "thread_id": 0,
                 "message_id": int(response["comment_id"]),
-                "message_unique_key": f"{data["project_id"]}-{data["task_id"]}",
+                "message_unique_key": f"{data['project_id']}-{data['task_id']}",
                 "thread_message_unique_key": None,
                 "task": int(data["task_id"]),
                 "project": int(data["project_id"]),

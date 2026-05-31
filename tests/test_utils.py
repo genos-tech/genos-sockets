@@ -279,7 +279,7 @@ class TestMentionHandler(unittest.TestCase):
             }
         ]
         handler.extract(message)
-        self.assertEqual(handler.mentioned_user_ids, {"user-1"})
+        self.assertEqual(handler.user_ids, {"user-1"})
 
     def test_extract_no_mentions(self):
         from utils.mention_handler import extractMentionedUsers
@@ -287,7 +287,7 @@ class TestMentionHandler(unittest.TestCase):
         handler = extractMentionedUsers()
         message = [{"content": [{"type": "text", "text": "Hello world"}]}]
         handler.extract(message)
-        self.assertEqual(handler.mentioned_user_ids, set())
+        self.assertEqual(handler.user_ids, set())
 
     def test_extract_multiple_mentions(self):
         from utils.mention_handler import extractMentionedUsers
@@ -302,7 +302,7 @@ class TestMentionHandler(unittest.TestCase):
             }
         ]
         handler.extract(message)
-        self.assertEqual(handler.mentioned_user_ids, {"user-1", "user-2"})
+        self.assertEqual(handler.user_ids, {"user-1", "user-2"})
 
     def test_extract_nested_mentions(self):
         from utils.mention_handler import extractMentionedUsers
@@ -321,7 +321,7 @@ class TestMentionHandler(unittest.TestCase):
             }
         ]
         handler.extract(message)
-        self.assertEqual(handler.mentioned_user_ids, {"user-nested"})
+        self.assertEqual(handler.user_ids, {"user-nested"})
 
     def test_extract_duplicate_mentions_deduplicated(self):
         from utils.mention_handler import extractMentionedUsers
@@ -336,8 +336,8 @@ class TestMentionHandler(unittest.TestCase):
             }
         ]
         handler.extract(message)
-        self.assertEqual(handler.mentioned_user_ids, {"user-1"})
-        self.assertEqual(len(handler.mentioned_user_ids), 1)
+        self.assertEqual(handler.user_ids, {"user-1"})
+        self.assertEqual(len(handler.user_ids), 1)
 
 
 class TestCallbackAck(unittest.TestCase):

@@ -45,12 +45,12 @@ class TestSanitizeUrl(unittest.TestCase):
 
 class TestHttpRequestWithToken(unittest.TestCase):
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_get_returns_json(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_get_returns_json(self, mock_session):
         mock_response = MagicMock()
         mock_response.json.return_value = {"ok": True}
         mock_response.raise_for_status = MagicMock()
-        mock_requests.get.return_value = mock_response
+        mock_session.get.return_value = mock_response
 
         result = http_request_with_token(
             access_token="my-token",
@@ -59,16 +59,16 @@ class TestHttpRequestWithToken(unittest.TestCase):
         )
 
         self.assertEqual(result, {"ok": True})
-        mock_requests.get.assert_called_once()
-        call_kwargs = mock_requests.get.call_args
+        mock_session.get.assert_called_once()
+        call_kwargs = mock_session.get.call_args
         self.assertIn("Bearer my-token", call_kwargs[1]["headers"]["Authorization"])
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_post_returns_json(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_post_returns_json(self, mock_session):
         mock_response = MagicMock()
         mock_response.json.return_value = {"id": 42}
         mock_response.raise_for_status = MagicMock()
-        mock_requests.post.return_value = mock_response
+        mock_session.post.return_value = mock_response
 
         result = http_request_with_token(
             access_token="tok",
@@ -78,14 +78,14 @@ class TestHttpRequestWithToken(unittest.TestCase):
         )
 
         self.assertEqual(result, {"id": 42})
-        mock_requests.post.assert_called_once()
+        mock_session.post.assert_called_once()
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_put_returns_json(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_put_returns_json(self, mock_session):
         mock_response = MagicMock()
         mock_response.json.return_value = {"updated": True}
         mock_response.raise_for_status = MagicMock()
-        mock_requests.put.return_value = mock_response
+        mock_session.put.return_value = mock_response
 
         result = http_request_with_token(
             access_token="tok",
@@ -95,14 +95,14 @@ class TestHttpRequestWithToken(unittest.TestCase):
         )
 
         self.assertEqual(result, {"updated": True})
-        mock_requests.put.assert_called_once()
+        mock_session.put.assert_called_once()
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_delete_returns_json(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_delete_returns_json(self, mock_session):
         mock_response = MagicMock()
         mock_response.json.return_value = {"deleted": True}
         mock_response.raise_for_status = MagicMock()
-        mock_requests.delete.return_value = mock_response
+        mock_session.delete.return_value = mock_response
 
         result = http_request_with_token(
             access_token="tok",
@@ -111,16 +111,16 @@ class TestHttpRequestWithToken(unittest.TestCase):
         )
 
         self.assertEqual(result, {"deleted": True})
-        mock_requests.delete.assert_called_once()
+        mock_session.delete.assert_called_once()
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_double_bearer_prevention(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_double_bearer_prevention(self, mock_session):
         """Token already prefixed with 'Bearer ' should still be wrapped again
         by the current implementation (no dedup logic exists)."""
         mock_response = MagicMock()
         mock_response.json.return_value = {}
         mock_response.raise_for_status = MagicMock()
-        mock_requests.get.return_value = mock_response
+        mock_session.get.return_value = mock_response
 
         http_request_with_token(
             access_token="Bearer already-prefixed",
@@ -128,17 +128,17 @@ class TestHttpRequestWithToken(unittest.TestCase):
             url="test/",
         )
 
-        call_kwargs = mock_requests.get.call_args
+        call_kwargs = mock_session.get.call_args
         auth_header = call_kwargs[1]["headers"]["Authorization"]
         self.assertEqual(auth_header, "Bearer Bearer already-prefixed")
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_mutable_default_args_safety(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_mutable_default_args_safety(self, mock_session):
         """Consecutive calls must not share mutable default dicts."""
         mock_response = MagicMock()
         mock_response.json.return_value = {}
         mock_response.raise_for_status = MagicMock()
-        mock_requests.get.return_value = mock_response
+        mock_session.get.return_value = mock_response
 
         http_request_with_token(
             access_token="tok1",
@@ -151,8 +151,8 @@ class TestHttpRequestWithToken(unittest.TestCase):
             url="second/",
         )
 
-        first_call_headers = mock_requests.get.call_args_list[0][1]["headers"]
-        second_call_headers = mock_requests.get.call_args_list[1][1]["headers"]
+        first_call_headers = mock_session.get.call_args_list[0][1]["headers"]
+        second_call_headers = mock_session.get.call_args_list[1][1]["headers"]
 
         self.assertEqual(first_call_headers["Authorization"], "Bearer tok1")
         self.assertEqual(second_call_headers["Authorization"], "Bearer tok2")
@@ -165,13 +165,13 @@ class TestHttpRequestWithToken(unittest.TestCase):
                 url="test/",
             )
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_missing_access_token_sends_none_bearer(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_missing_access_token_sends_none_bearer(self, mock_session):
         """When access_token is None the header becomes 'Bearer None'."""
         mock_response = MagicMock()
         mock_response.json.return_value = {}
         mock_response.raise_for_status = MagicMock()
-        mock_requests.get.return_value = mock_response
+        mock_session.get.return_value = mock_response
 
         http_request_with_token(
             access_token=None,
@@ -179,15 +179,15 @@ class TestHttpRequestWithToken(unittest.TestCase):
             url="test/",
         )
 
-        call_kwargs = mock_requests.get.call_args
+        call_kwargs = mock_session.get.call_args
         self.assertEqual(call_kwargs[1]["headers"]["Authorization"], "Bearer None")
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_query_params_appended(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_query_params_appended(self, mock_session):
         mock_response = MagicMock()
         mock_response.json.return_value = {}
         mock_response.raise_for_status = MagicMock()
-        mock_requests.get.return_value = mock_response
+        mock_session.get.return_value = mock_response
 
         http_request_with_token(
             access_token="tok",
@@ -196,17 +196,17 @@ class TestHttpRequestWithToken(unittest.TestCase):
             queries={"user_id": "u1", "limit": "10"},
         )
 
-        called_url = mock_requests.get.call_args[0][0]
+        called_url = mock_session.get.call_args[0][0]
         self.assertIn("?", called_url)
         self.assertIn("user_id=u1", called_url)
         self.assertIn("limit=10", called_url)
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_request_exception_returns_error_dict(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_request_exception_returns_error_dict(self, mock_session):
         import requests as real_requests
 
-        mock_requests.get.side_effect = real_requests.exceptions.ConnectionError("refused")
-        mock_requests.exceptions = real_requests.exceptions
+        mock_session.get.side_effect = real_requests.exceptions.ConnectionError("refused")
+        mock_session.exceptions = real_requests.exceptions
 
         result = http_request_with_token(
             access_token="tok",
@@ -216,12 +216,12 @@ class TestHttpRequestWithToken(unittest.TestCase):
 
         self.assertIn("error", result)
 
-    @patch("django_request_handlers.main_handler.requests")
-    def test_url_construction_uses_django_baseurl(self, mock_requests):
+    @patch("django_request_handlers.main_handler._session")
+    def test_url_construction_uses_django_baseurl(self, mock_session):
         mock_response = MagicMock()
         mock_response.json.return_value = {}
         mock_response.raise_for_status = MagicMock()
-        mock_requests.get.return_value = mock_response
+        mock_session.get.return_value = mock_response
 
         http_request_with_token(
             access_token="tok",
@@ -229,7 +229,7 @@ class TestHttpRequestWithToken(unittest.TestCase):
             url="/chat/reaction",
         )
 
-        called_url = mock_requests.get.call_args[0][0]
+        called_url = mock_session.get.call_args[0][0]
         self.assertTrue(called_url.startswith("http://localhost:8890/api/v2/"))
         self.assertTrue(called_url.endswith("/"))
 

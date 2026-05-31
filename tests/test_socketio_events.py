@@ -76,11 +76,9 @@ class TestConnectHandler(unittest.TestCase):
 
     @patch("socketio_events.connect_handlers.http_request_with_token")
     def test_connect_success_joins_rooms(self, mock_http):
-        mock_http.side_effect = [
-            {"dm_ids": [101, 102]},
-            {"gm_ids": [201]},
-            [{"projectId": "p1"}, {"projectId": "p2"}],
-        ]
+        # Refactor: connect now makes a single project/projects/ call
+        # (the legacy DM/GM room-join calls were removed in Phase 4).
+        mock_http.return_value = [{"projectId": "p1"}, {"projectId": "p2"}]
 
         client = self.sio.test_client(
             self.app,
@@ -88,7 +86,7 @@ class TestConnectHandler(unittest.TestCase):
             headers={"Authorization": "Bearer valid-token"},
         )
 
-        self.assertEqual(mock_http.call_count, 3)
+        self.assertEqual(mock_http.call_count, 1)
 
         received = client.get_received()
         auth_errors = [m for m in received if m["name"] == "auth_error"]
@@ -97,11 +95,7 @@ class TestConnectHandler(unittest.TestCase):
 
     @patch("socketio_events.connect_handlers.http_request_with_token")
     def test_connect_emits_param_error_when_project_missing_id(self, mock_http):
-        mock_http.side_effect = [
-            {"dm_ids": []},
-            {"gm_ids": []},
-            [{"name": "project-without-id"}],
-        ]
+        mock_http.return_value = [{"name": "project-without-id"}]
 
         client = self.sio.test_client(
             self.app,
@@ -118,11 +112,7 @@ class TestConnectHandler(unittest.TestCase):
     @patch("socketio_events.connect_handlers.http_request_with_token")
     def test_error_event_name_is_param_error_not_params_error(self, mock_http):
         """Ensure the error event is 'param_error' (singular), not 'params_error'."""
-        mock_http.side_effect = [
-            {"dm_ids": []},
-            {"gm_ids": []},
-            [{"noProjectId": True}],
-        ]
+        mock_http.return_value = [{"noProjectId": True}]
 
         client = self.sio.test_client(
             self.app,
@@ -144,11 +134,7 @@ class TestDisconnectHandler(unittest.TestCase):
 
     @patch("socketio_events.connect_handlers.http_request_with_token")
     def test_disconnect_runs_without_error(self, mock_http):
-        mock_http.side_effect = [
-            {"dm_ids": []},
-            {"gm_ids": []},
-            [],
-        ]
+        mock_http.return_value = []
 
         client = self.sio.test_client(
             self.app,
@@ -164,14 +150,10 @@ class TestHeartbeatHandler(unittest.TestCase):
     def setUp(self):
         self.app, self.sio = _create_test_app()
 
-    @patch("socketio_events.heartbeat_handlers.http_request_with_token")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
     @patch("socketio_events.connect_handlers.http_request_with_token")
     def test_heartbeat_with_valid_params(self, mock_connect_http, mock_hb_http):
-        mock_connect_http.side_effect = [
-            {"dm_ids": []},
-            {"gm_ids": []},
-            [],
-        ]
+        mock_connect_http.return_value = []
         mock_hb_http.return_value = [{"teamId": "t1"}]
 
         client = self.sio.test_client(
@@ -191,7 +173,7 @@ class TestHeartbeatHandler(unittest.TestCase):
         self.assertEqual(call_kwargs[1]["url"], "team/getMyTeams/")
         client.disconnect()
 
-    @patch("socketio_events.heartbeat_handlers.http_request_with_token")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
     @patch("socketio_events.connect_handlers.http_request_with_token")
     def test_heartbeat_skipped_without_token(self, mock_connect_http, mock_hb_http):
         """When auth token is missing on the WS connection, heartbeat should
@@ -210,16 +192,12 @@ class TestHeartbeatHandler(unittest.TestCase):
         mock_hb_http.assert_not_called()
         client.disconnect()
 
-    @patch("socketio_events.heartbeat_handlers.http_request_with_token")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
     @patch("socketio_events.connect_handlers.http_request_with_token")
     def test_heartbeat_offline_does_not_broadcast(self, mock_connect_http, mock_hb_http):
         """When is_online is False the user dict condition fails so no
         teams are fetched and no broadcast happens."""
-        mock_connect_http.side_effect = [
-            {"dm_ids": []},
-            {"gm_ids": []},
-            [],
-        ]
+        mock_connect_http.return_value = []
 
         client = self.sio.test_client(
             self.app,
