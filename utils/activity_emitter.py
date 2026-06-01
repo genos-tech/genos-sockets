@@ -53,6 +53,9 @@ def _build_meta(
     task_id,
     project_id,
     display_id,
+    parent_chat_type=None,
+    parent_chat_id=None,
+    parent_thread_id=None,
 ):
     """Routing/render fields the FE activity adapter reads off `meta`
     (it has no backing Message for these surfaces)."""
@@ -74,6 +77,15 @@ def _build_meta(
             meta["projectId"] = int(project_id)
         if display_id:
             meta["displayId"] = display_id
+        # Chat notes (surface 8) live inside a chat — carry the parent
+        # chat's routing so a clicked notification can deep-link to the
+        # note. `chatId` is opaque (legacy numeric id or v3 UUID) so it's
+        # stored as-is, not coerced. The FE reads meta.chatType/chatId/
+        # threadId and falls back to the notes surface when absent.
+        if chat_type == 8 and parent_chat_type is not None and parent_chat_id is not None:
+            meta["chatType"] = int(parent_chat_type)
+            meta["chatId"] = parent_chat_id
+            meta["threadId"] = int(parent_thread_id) if parent_thread_id is not None else 0
     return meta
 
 
@@ -100,6 +112,11 @@ def emit_mention_activity(
     project_id=None,
     project_name=None,
     display_id=None,
+    # Optional, only set for chat-note (surface 8) activities — the parent
+    # chat the note belongs to, for notification deep-linking.
+    parent_chat_type=None,
+    parent_chat_id=None,
+    parent_thread_id=None,
 ):
     """Persist surface @mention activities to v3 and broadcast them live.
 
@@ -123,6 +140,9 @@ def emit_mention_activity(
         task_id=task_id,
         project_id=project_id,
         display_id=display_id,
+        parent_chat_type=parent_chat_type,
+        parent_chat_id=parent_chat_id,
+        parent_thread_id=parent_thread_id,
     )
     payload = {
         "surface_type": chat_type,

@@ -59,15 +59,11 @@ def register_note_mention_events(socketio):
         # path open so a direct socket call still fans out.
         mentioned_group_ids = data.get("mentioned_group_ids") or []
         if mentioned_group_ids:
-            resolved = resolve_groups(
-                access_token, set(str(g) for g in mentioned_group_ids)
-            )
+            resolved = resolve_groups(access_token, set(str(g) for g in mentioned_group_ids))
             # resolve_groups returns {group_id: [user_id, ...]} — flatten the
             # member lists into the flat set of resolved user ids before
             # unioning with the direct mentions.
-            resolved_user_ids = {
-                str(u) for members in resolved.values() for u in (members or [])
-            }
+            resolved_user_ids = {str(u) for members in resolved.values() for u in (members or [])}
             newly_set = {str(u) for u in newly_mentioned_user_ids} | resolved_user_ids
             all_set = {str(u) for u in all_mentioned_user_ids} | resolved_user_ids
             newly_mentioned_user_ids = list(newly_set)
@@ -100,6 +96,28 @@ def register_note_mention_events(socketio):
                 forwarded_task_id = None
             forwarded_display_id = data.get("display_id") or None
 
+        # Chat notes (note_type 3 → surface 8) live inside a chat. Forward
+        # the parent chat's routing (chat_type / chat_id / thread_id) so a
+        # clicked notification can deep-link to the note. `chat_id` is
+        # opaque (legacy numeric id or v3 UUID) — pass it through as-is.
+        forwarded_parent_chat_type = None
+        forwarded_parent_chat_id = None
+        forwarded_parent_thread_id = None
+        if note_type == 3:
+            raw_parent_chat_type = data.get("chat_type")
+            forwarded_parent_chat_id = data.get("chat_id")
+            raw_parent_thread_id = data.get("thread_id")
+            try:
+                forwarded_parent_chat_type = (
+                    int(raw_parent_chat_type) if raw_parent_chat_type is not None else None
+                )
+                forwarded_parent_thread_id = (
+                    int(raw_parent_thread_id) if raw_parent_thread_id is not None else None
+                )
+            except (TypeError, ValueError):
+                forwarded_parent_chat_type = None
+                forwarded_parent_thread_id = None
+
         emit_mention_activity(
             access_token=access_token,
             team_id=team_id,
@@ -118,4 +136,7 @@ def register_note_mention_events(socketio):
             task_id=forwarded_task_id,
             project_id=forwarded_project_id,
             display_id=forwarded_display_id,
+            parent_chat_type=forwarded_parent_chat_type,
+            parent_chat_id=forwarded_parent_chat_id,
+            parent_thread_id=forwarded_parent_thread_id,
         )
