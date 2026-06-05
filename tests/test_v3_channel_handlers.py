@@ -15,6 +15,10 @@ Covers the four channel/membership mutation events:
                           room (existing members) + `channel.created` to each
                           newly added user's `user:{id}` room; missing channel
                           on the follow-up GET → BACKEND_ERROR.
+  channel.join          — self-join a public GM; single POST to /join/ then
+                          `channel.member_added` (channel room) + `channel.
+                          created` (joiner's `user:{id}` room) + the joiner's
+                          session auto-joins the channel room.
   channel.member.remove — DELETE proxy; dual `channel.member_removed`
                           broadcast to both the channel room and the removed
                           user's `user:{id}` room.
@@ -61,9 +65,7 @@ class ChannelCreateTests(unittest.TestCase):
     @patch("socketio_events_v3.channel_handlers.emit")
     @patch("socketio_events_v3.connect_handlers.django_call")
     @patch("socketio_events_v3.channel_handlers.django_call")
-    def test_happy_path_fanout_and_autojoin(
-        self, mock_call, mock_connect, mock_emit, mock_join
-    ):
+    def test_happy_path_fanout_and_autojoin(self, mock_call, mock_connect, mock_emit, mock_join):
         mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
         # Both the POST (reads "channel") and the GET detail (reads "members")
         # route through this one mock; each call reads a different key.
@@ -264,7 +266,9 @@ class ChannelUpdateTests(unittest.TestCase):
             namespace="/v3",
             callback=True,
         )
-        updated = [c for c in mock_emit.call_args_list if c.args and c.args[0] == "channel.updated"]
+        updated = [
+            c for c in mock_emit.call_args_list if c.args and c.args[0] == "channel.updated"
+        ]
         self.assertEqual(len(updated), 1)
         self.assertEqual(updated[0].kwargs["to"], "channel:4:c-1")
         client.disconnect(namespace="/v3")
@@ -442,7 +446,9 @@ class ChannelMemberAddTests(unittest.TestCase):
 
         # Existing-member roster refresh: one member_added per added member,
         # all to the channel room (kind from detail, id from payload).
-        added = [c for c in mock_emit.call_args_list if c.args and c.args[0] == "channel.member_added"]
+        added = [
+            c for c in mock_emit.call_args_list if c.args and c.args[0] == "channel.member_added"
+        ]
         self.assertEqual(len(added), 2)
         for c in added:
             self.assertEqual(c.kwargs["to"], "channel:2:c-1")
@@ -453,7 +459,9 @@ class ChannelMemberAddTests(unittest.TestCase):
         self.assertEqual(member_payloads, {"u2", "u3"})
 
         # Each newly added user gets channel.created on their user room.
-        created = [c for c in mock_emit.call_args_list if c.args and c.args[0] == "channel.created"]
+        created = [
+            c for c in mock_emit.call_args_list if c.args and c.args[0] == "channel.created"
+        ]
         self.assertEqual(len(created), 2)
         self.assertEqual({c.kwargs["to"] for c in created}, {"user:u2", "user:u3"})
         for c in created:
@@ -465,7 +473,10 @@ class ChannelMemberAddTests(unittest.TestCase):
     @patch("socketio_events_v3.channel_handlers.django_call")
     def test_post_forwards_only_user_ids(self, mock_call, mock_connect):
         mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
-        mock_call.return_value = {"members": [{"userId": "u2"}], "channel": {"id": "c-1", "kind": 2}}
+        mock_call.return_value = {
+            "members": [{"userId": "u2"}],
+            "channel": {"id": "c-1", "kind": 2},
+        }
         client = v3_connect(self.sio, self.app)
 
         client.emit(
@@ -687,6 +698,121 @@ class ChannelMemberRemoveTests(unittest.TestCase):
         self.assertEqual(ack["code"], "BACKEND_ERROR")
         self.assertIn("not a member", ack["message"])
         self.assertEqual(ack["correlation_id"], "mr-5")
+        client.disconnect(namespace="/v3")
+
+
+class ChannelJoinTests(unittest.TestCase):
+    """channel.join — self-join a public GM. One POST to /join/ (returns
+    {channel, member}); then `channel.member_added` to the channel room
+    (existing members), `channel.created` to the joiner's `user:{id}` room,
+    and the joiner's session auto-joins the channel room."""
+
+    def setUp(self):
+        self.app, self.sio = create_v3_app()
+
+    @patch("socketio_events_v3.channel_handlers.join_room")
+    @patch("socketio_events_v3.channel_handlers.emit")
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.channel_handlers.django_call")
+    def test_happy_path_fanout_and_autojoin(self, mock_call, mock_connect, mock_emit, mock_join):
+        mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
+        # The single POST to /join/ returns the channel + the joiner's row.
+        mock_call.return_value = {
+            "channel": {"id": "c-1", "kind": 2},
+            "member": {"userId": "u1"},
+        }
+        client = v3_connect(self.sio, self.app)
+
+        ack = client.emit(
+            "channel.join",
+            {"channel_id": "c-1", "correlation_id": "jn-1"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+        self.assertEqual(ack["correlation_id"], "jn-1")
+        self.assertEqual(
+            ack["data"],
+            {"channel": {"id": "c-1", "kind": 2}, "member": {"userId": "u1"}},
+        )
+
+        # POST goes to the join route with an empty body (no client-supplied
+        # user id — the server joins request.user).
+        post_call = mock_call.call_args_list[0]
+        self.assertEqual(post_call.kwargs["url"], "api/v3/channels/c-1/join/")
+        self.assertEqual(post_call.kwargs["data"], {})
+
+        # Existing members: one member_added to the channel room.
+        added = [
+            c for c in mock_emit.call_args_list if c.args and c.args[0] == "channel.member_added"
+        ]
+        self.assertEqual(len(added), 1)
+        self.assertEqual(added[0].kwargs["to"], "channel:2:c-1")
+        self.assertEqual(added[0].args[1]["channelId"], "c-1")
+        self.assertEqual(added[0].args[1]["channelKind"], 2)
+        self.assertEqual(added[0].args[1]["member"]["userId"], "u1")
+        self.assertEqual(added[0].args[1]["correlation_id"], "jn-1")
+
+        # Joiner: channel.created on their user room.
+        created = [
+            c for c in mock_emit.call_args_list if c.args and c.args[0] == "channel.created"
+        ]
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0].kwargs["to"], "user:u1")
+        self.assertEqual(created[0].args[1]["id"], "c-1")
+        self.assertEqual(created[0].args[1]["correlation_id"], "jn-1")
+
+        # Joiner's session auto-joins the channel room.
+        mock_join.assert_called_once_with("channel:2:c-1")
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.channel_handlers.join_room")
+    @patch("socketio_events_v3.channel_handlers.emit")
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.channel_handlers.django_call")
+    def test_missing_channel_id_validation_failed(
+        self, mock_call, mock_connect, mock_emit, mock_join
+    ):
+        mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
+        client = v3_connect(self.sio, self.app)
+
+        ack = client.emit(
+            "channel.join",
+            {"correlation_id": "jn-2"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertFalse(ack["ok"])
+        self.assertEqual(ack["code"], "VALIDATION_FAILED")
+        self.assertIn("channel_id", ack["message"])
+        mock_call.assert_not_called()
+        mock_join.assert_not_called()
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.channel_handlers.join_room")
+    @patch("socketio_events_v3.channel_handlers.emit")
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.channel_handlers.django_call")
+    def test_unexpected_shape_backend_error(self, mock_call, mock_connect, mock_emit, mock_join):
+        mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
+        # Missing "member" key → BACKEND_ERROR, and we never fan out / join.
+        mock_call.return_value = {"channel": {"id": "c-1", "kind": 2}}
+        client = v3_connect(self.sio, self.app)
+
+        ack = client.emit(
+            "channel.join",
+            {"channel_id": "c-1", "correlation_id": "jn-3"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertFalse(ack["ok"])
+        self.assertEqual(ack["code"], "BACKEND_ERROR")
+        self.assertIn("unexpected shape", ack["message"])
+        mock_join.assert_not_called()
+        created = [
+            c for c in mock_emit.call_args_list if c.args and c.args[0] == "channel.created"
+        ]
+        self.assertEqual(len(created), 0)
         client.disconnect(namespace="/v3")
 
 
