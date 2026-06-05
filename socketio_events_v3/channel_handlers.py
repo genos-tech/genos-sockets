@@ -3,6 +3,7 @@ Channel + membership mutation events:
   channel.create       — create a DM/GM/MDM, broadcast channel.created.
   channel.update       — edit title/avatar/visibility, broadcast channel.updated.
   channel.member.add   — add member(s), broadcast channel.member_added.
+  channel.join         — self-join a public GM, broadcast channel.member_added.
   channel.member.remove— remove a member, broadcast channel.member_removed.
 
 The defining concern for these events vs message-level ones: the
@@ -282,6 +283,92 @@ def register_channel_events(socketio, namespace):
             f"channel={channel_id} added={len(added)} corr={corr}"
         )
         return ok_ack(data={"members": added}, correlation_id=corr)
+
+    @socketio.on("channel.join", namespace=namespace)
+    @with_ack("channel.join")
+    def handle_channel_join(payload):
+        """POST /api/v3/channels/{id}/join/ proxy — self-join a public GM.
+
+        Payload: {channel_id, correlation_id?}.
+
+        Unlike `channel.member.add` (the requester adds *others*, and must
+        already be a member), this is the "click an open group you're not
+        in yet" path from chat-search: the requester adds *themselves* to
+        a public GM. The Django view enforces the rules (team-member only,
+        GM only, public only). On success:
+          - existing members get `channel.member_added` on the channel
+            room (live roster refresh),
+          - the joiner's other sessions get `channel.created` on their
+            `user:{id}` room so every tab pulls the channel into its list,
+          - this session auto-joins the channel room so subsequent message
+            events reach it without a separate subscribe roundtrip
+            (mirrors channel.create's creator auto-join).
+        """
+        corr = ensure_correlation_id(payload)
+        access_token = request.headers.get("Authorization")
+        channel_id = payload.get("channel_id")
+
+        if not channel_id:
+            return err_ack(
+                "VALIDATION_FAILED",
+                "channel_id is required.",
+                correlation_id=corr,
+            )
+        if not access_token:
+            return err_ack(
+                "UNAUTHENTICATED",
+                "Missing access token.",
+                correlation_id=corr,
+            )
+
+        result = django_call(
+            access_token=access_token,
+            method=post,
+            url=f"api/v3/channels/{channel_id}/join/",
+            data={},
+        )
+        channel = result.get("channel") if isinstance(result, dict) else None
+        member = result.get("member") if isinstance(result, dict) else None
+        if not channel or not member:
+            return err_ack(
+                "BACKEND_ERROR",
+                "Channel join returned unexpected shape.",
+                correlation_id=corr,
+            )
+        kind = channel["kind"]
+
+        # Existing members: live roster refresh. The joiner isn't in the
+        # channel room yet (we `join_room` below), so this reaches only the
+        # already-present members — the joiner learns of the channel via
+        # the `channel.created` emit instead.
+        emit(
+            "channel.member_added",
+            {
+                "channelId": channel["id"],
+                "channelKind": kind,
+                "member": member,
+                "correlation_id": corr,
+            },
+            to=room_for_channel(kind, channel["id"]),
+            namespace=namespace,
+        )
+
+        # The joiner's sessions (every tab): pull the channel into the list.
+        emit(
+            "channel.created",
+            {**channel, "correlation_id": corr},
+            to=room_for_user(member["userId"]),
+            namespace=namespace,
+        )
+
+        # This session: join the channel room so messages flow immediately.
+        join_room(room_for_channel(kind, channel["id"]))
+
+        logger.info(
+            f"v3 channel.join ok user={request.args.get('userId')} "
+            f"channel={channel['id']} kind={kind} corr={corr}"
+        )
+        return ok_ack(data={"channel": channel, "member": member}, correlation_id=corr)
 
     @socketio.on("channel.member.remove", namespace=namespace)
     @with_ack("channel.member.remove")
