@@ -219,6 +219,84 @@ class TestNoteMentionActivity(unittest.TestCase):
 
     @patch("utils.activity_emitter.emit")
     @patch("utils.activity_emitter.django_call")
+    def test_chat_note_thread_forwards_parent_chat_uuid(self, mock_django_call, mock_emit):
+        # Regression guard: a chat note (note_type=3 -> surface 8) inside a
+        # DM THREAD forwards the parent chat's routing. `thread_id` is the
+        # thread-root Message UUID. The handler must NOT int()-parse it (that
+        # raises ValueError) and that failure must NOT clobber `chat_type`,
+        # or `_build_meta` drops the whole parent-chat block and the activity
+        # renders with a generic icon instead of the parent chat's avatar.
+        from socketio_events.note_mention_handlers import register_note_mention_events
+
+        mock_django_call.return_value = {"activities": [{"recipientUserId": "u2", "id": "a1"}]}
+        app, sio = _make_app(register_note_mention_events)
+        client = _connect(sio, app)
+
+        client.emit(
+            "note_mention",
+            {
+                "note_type": 3,  # chat note -> surface chat_type 8
+                "note_id": 120,
+                "note_title": "Thread chat note",
+                "ts_mentioned_at": "2026-06-06T00:00:00Z",
+                "newly_mentioned_user_ids": ["u2"],
+                "all_mentioned_user_ids": ["u2"],
+                "chat_type": 1,  # DM
+                "chat_id": "873e9667-065d-44d9-94ad-c6c2c4d3706e",  # channel UUID
+                "thread_id": "2cd3dc95-67a4-49fe-8af8-156a31973826",  # thread-root UUID
+            },
+        )
+
+        self.assertEqual(mock_django_call.call_count, 1)
+        _t, _v, url, payload = mock_django_call.call_args.args
+        self.assertEqual(url, "api/v3/activities/surface/")
+        self.assertEqual(payload["surface_type"], 8)
+        meta = payload["meta"]
+        # The parent-chat routing survived: chat_type parsed to int,
+        # chat_id + thread_id passed through opaque (UUIDs intact).
+        self.assertEqual(meta["chatType"], 1)
+        self.assertEqual(meta["chatId"], "873e9667-065d-44d9-94ad-c6c2c4d3706e")
+        self.assertEqual(meta["threadId"], "2cd3dc95-67a4-49fe-8af8-156a31973826")
+        client.disconnect()
+
+    @patch("utils.activity_emitter.emit")
+    @patch("utils.activity_emitter.django_call")
+    def test_chat_note_nonthread_parent_chat_defaults_thread_zero(
+        self, mock_django_call, mock_emit
+    ):
+        # A non-thread chat note omits thread_id: the parent-chat block is
+        # still emitted and threadId defaults to 0 (not dropped).
+        from socketio_events.note_mention_handlers import register_note_mention_events
+
+        mock_django_call.return_value = {"activities": [{"recipientUserId": "u2", "id": "a1"}]}
+        app, sio = _make_app(register_note_mention_events)
+        client = _connect(sio, app)
+
+        client.emit(
+            "note_mention",
+            {
+                "note_type": 3,
+                "note_id": 121,
+                "note_title": "Plain chat note",
+                "ts_mentioned_at": "2026-06-06T00:00:00Z",
+                "newly_mentioned_user_ids": ["u2"],
+                "all_mentioned_user_ids": ["u2"],
+                "chat_type": 2,  # GM
+                "chat_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                # thread_id omitted -> None -> defaults to 0
+            },
+        )
+
+        self.assertEqual(mock_django_call.call_count, 1)
+        _t, _v, _url, payload = mock_django_call.call_args.args
+        meta = payload["meta"]
+        self.assertEqual(meta["chatType"], 2)
+        self.assertEqual(meta["chatId"], "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        self.assertEqual(meta["threadId"], 0)
+        client.disconnect()
+
+    @patch("utils.activity_emitter.emit")
+    @patch("utils.activity_emitter.django_call")
     def test_invalid_note_payload_is_noop(self, mock_django_call, mock_emit):
         from socketio_events.note_mention_handlers import register_note_mention_events
 

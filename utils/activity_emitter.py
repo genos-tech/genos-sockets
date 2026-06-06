@@ -79,13 +79,15 @@ def _build_meta(
             meta["displayId"] = display_id
         # Chat notes (surface 8) live inside a chat — carry the parent
         # chat's routing so a clicked notification can deep-link to the
-        # note. `chatId` is opaque (legacy numeric id or v3 UUID) so it's
-        # stored as-is, not coerced. The FE reads meta.chatType/chatId/
-        # threadId and falls back to the notes surface when absent.
+        # note. Both `chatId` and `threadId` are opaque (legacy numeric id
+        # or v3 UUID) so they're stored as-is, NOT coerced — int() on a
+        # thread-root UUID would raise and drop the whole block. The FE
+        # reads meta.chatType/chatId/threadId and falls back to the notes
+        # surface when absent.
         if chat_type == 8 and parent_chat_type is not None and parent_chat_id is not None:
             meta["chatType"] = int(parent_chat_type)
             meta["chatId"] = parent_chat_id
-            meta["threadId"] = int(parent_thread_id) if parent_thread_id is not None else 0
+            meta["threadId"] = parent_thread_id if parent_thread_id is not None else 0
     return meta
 
 

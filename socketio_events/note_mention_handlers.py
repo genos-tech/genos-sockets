@@ -106,17 +106,21 @@ def register_note_mention_events(socketio):
         if note_type == 3:
             raw_parent_chat_type = data.get("chat_type")
             forwarded_parent_chat_id = data.get("chat_id")
-            raw_parent_thread_id = data.get("thread_id")
+            # `thread_id` is opaque (v3 thread-root UUID or legacy int) —
+            # pass it through as-is, exactly like `chat_id`. Do NOT int() it:
+            # a thread-root UUID raises ValueError, and when that int() lived
+            # in the same try as the chat_type parse, the failure also nulled
+            # `chat_type` → `_build_meta`'s `parent_chat_type is not None`
+            # guard dropped the whole parent-chat block, leaving every
+            # thread chat-note activity without its parent-chat avatar.
+            # Parse only `chat_type` here (a real 1–4 int).
+            forwarded_parent_thread_id = data.get("thread_id")
             try:
                 forwarded_parent_chat_type = (
                     int(raw_parent_chat_type) if raw_parent_chat_type is not None else None
                 )
-                forwarded_parent_thread_id = (
-                    int(raw_parent_thread_id) if raw_parent_thread_id is not None else None
-                )
             except (TypeError, ValueError):
                 forwarded_parent_chat_type = None
-                forwarded_parent_thread_id = None
 
         emit_mention_activity(
             access_token=access_token,
