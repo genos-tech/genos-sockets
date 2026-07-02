@@ -28,6 +28,7 @@ import unittest
 from unittest import mock
 
 import requests
+
 import socketio_events_v3._http as _http
 from socketio_events_v3._helpers import BackendError
 

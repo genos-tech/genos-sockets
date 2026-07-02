@@ -23,11 +23,12 @@ except ImportError:
 import logging
 import sys
 
-from config.config import Config
 from flask import Flask, session
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_socketio import SocketIO
+
+from config.config import Config
 from utils.custom_logger import CustomLogger
 
 # Redirect framework loggers to stdout so Railway doesn't classify them as errors

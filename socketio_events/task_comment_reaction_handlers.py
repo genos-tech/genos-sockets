@@ -2,9 +2,10 @@ import sys
 
 sys.path.append("..")
 
-from django_request_handlers.main_handler import http_request_with_token, methodType
 from flask import request
 from flask_socketio import send
+
+from django_request_handlers.main_handler import http_request_with_token, methodType
 from utils.callback_ack import acknowledge
 from utils.common import generate_first_line, get_utc_now_millisec_str
 from utils.custom_logger import CustomLogger

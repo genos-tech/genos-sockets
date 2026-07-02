@@ -4,9 +4,10 @@ sys.path.append("..")
 
 import traceback
 
-from django_request_handlers.main_handler import http_request_with_token, methodType
 from flask import request
 from flask_socketio import emit, join_room
+
+from django_request_handlers.main_handler import http_request_with_token, methodType
 from utils.custom_logger import CustomLogger
 
 logger = CustomLogger.setup_logger()
