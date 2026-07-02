@@ -1,11 +1,24 @@
+# genos-sockets (Flask Socket.IO) — verified from backend/** imports + app.py runtime.
+# Replaces the empty stub backend/Pipfile. Runs via `python app.py` (socketio.run + gevent),
+# NOT gunicorn. Python 3.11 (matches CI/Docker; backend/Pipfile's stub 3.14 was aspirational).
 [[source]]
 url = "https://pypi.org/simple"
 verify_ssl = true
 name = "pypi"
 
 [packages]
+flask = "*"
+flask-socketio = "*"
+flask-cors = "*"
+flask-jwt-extended = "*"
+gevent = "*"
+gevent-websocket = "*"
+requests = "==2.32.3"
+cachetools = "*"
+pytz = "*"
 
 [dev-packages]
+pytest = "*"
 
 [requires]
-python_version = "3.14"
+python_version = "3.11"

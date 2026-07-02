@@ -1,0 +1,68 @@
+name: CI
+
+# Single-service repo: no path filters (every push/PR builds this repo).
+# Deps come from this repo's own Pipfile/Pipfile.lock (finalize via Step 2 of the
+# split runbook: swap in the real Pipfile, then `pipenv lock`).
+# Rollout: `backend-flask` (tests) is the check to mark *required* first;
+# `backend-flask-lint` (ruff) stays report-only until a lint cleanup pass.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: backend-flask-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-flask:
+    name: backend-flask (required-first)
+    runs-on: ubuntu-latest
+    env:
+      PIPENV_PIPFILE: ${{ github.workspace }}/Pipfile
+      PIPENV_VENV_IN_PROJECT: "1"
+      # All optional (in-code defaults exist); set for determinism/quiet logs.
+      FLASK_SECRET_KEY: test-secret
+      JWT_SECRET_KEY: test-secret
+      DJANGO_BASEURL: http://localhost:8890/api/v2
+      LOG_LEVEL: WARNING
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install --upgrade pip pipenv
+      - name: Cache venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: ${{ runner.os }}-py311-pipenv-${{ hashFiles('Pipfile.lock') }}
+      - name: Install deps (locked prod deps + test tooling)
+        run: |
+          pipenv sync
+          pipenv run pip install -r requirements-dev.txt
+      # Fresh process so gevent's monkey.patch_all() (run at import top of
+      # app.py) is the first import — verifies the full handler wiring.
+      - name: Import smoke
+        run: pipenv run python -c "import app"
+      - name: Tests + coverage
+        run: pipenv run pytest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flask-coverage
+          path: coverage.xml
+          if-no-files-found: ignore
+
+  backend-flask-lint:
+    name: backend-flask-lint (report-only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # ruff is a standalone binary; no project deps needed.
+      - run: pip install ruff
+      - run: ruff check .

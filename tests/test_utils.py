@@ -69,7 +69,7 @@ class TestGenerateChatGroupEmail(unittest.TestCase):
     def test_format(self):
         result = generate_chat_group_email("test-group")
         self.assertTrue(result.startswith("test-group-"))
-        self.assertTrue(result.endswith("@weikiy.tech"))
+        self.assertTrue(result.endswith("@genosai.dev"))
         random_part = result.split("-", 1)[1].split("@")[0]
         # "group-<10chars>" -> the part after first hyphen, before @
         self.assertEqual(len(random_part.split("-")[-1]), 10)
