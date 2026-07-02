@@ -32,7 +32,6 @@ from socketio_events_v3.resync_handlers import (
     _earlier,
     _merge_envelope_per_channel,
 )
-
 from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
 
 # ---- Pure helper: _earlier -------------------------------------------------

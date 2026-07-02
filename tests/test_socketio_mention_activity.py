@@ -28,9 +28,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from django_request_handlers.main_handler import methodType
 from flask import Flask
 from flask_socketio import SocketIO
+
+from django_request_handlers.main_handler import methodType
 
 
 def _make_app(register):

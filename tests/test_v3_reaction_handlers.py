@@ -29,7 +29,6 @@ import unittest
 from unittest.mock import patch
 
 from socketio_events_v3._helpers import BackendError
-
 from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
 
 # Server-derived channel: the client connects as a member of THIS channel,

@@ -32,7 +32,6 @@ import unittest
 from unittest.mock import patch
 
 from socketio_events_v3._helpers import BackendError
-
 from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
 
 # The connecting client must be a member of c-1 at connect time for any

@@ -2,9 +2,10 @@ import sys
 
 sys.path.append("..")
 
-from django_request_handlers.main_handler import cached_get
 from flask import request
 from flask_socketio import send
+
+from django_request_handlers.main_handler import cached_get
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 

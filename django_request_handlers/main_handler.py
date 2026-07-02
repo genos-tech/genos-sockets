@@ -5,9 +5,10 @@ from pprint import pprint
 
 import requests
 from cachetools import TTLCache
-from config.config import DJANGO_BASEURL
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+
+from config.config import DJANGO_BASEURL
 from utils.custom_logger import CustomLogger
 
 logger = CustomLogger.setup_logger()
