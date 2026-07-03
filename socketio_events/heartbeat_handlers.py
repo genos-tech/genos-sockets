@@ -33,7 +33,19 @@ def register_heartbeat_events(socketio):
                     ttl=30,
                 )
 
+                # `cached_get` returns `{"error": ...}` on any request failure
+                # (timeout, 5xx, network) — and this is a per-heartbeat hot path,
+                # so a slow/overloaded API makes that common. Iterating that dict
+                # yields its string keys, so the old `for team in my_teams:
+                # team["teamId"]` raised `TypeError: string indices must be
+                # integers`. Guard the shape and skip the broadcast on error.
+                if not isinstance(my_teams, list):
+                    logger.error(f"getMyTeams did not return a team list: {my_teams}")
+                    return
+
                 for team in my_teams:
+                    if not isinstance(team, dict) or "teamId" not in team:
+                        continue
                     send(
                         {"wsType": "userStatus", "user": user},
                         to=team["teamId"],
