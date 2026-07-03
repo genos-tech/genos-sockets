@@ -213,6 +213,44 @@ class TestHeartbeatHandler(unittest.TestCase):
         mock_hb_http.assert_not_called()
         client.disconnect()
 
+    @patch("socketio_events.heartbeat_handlers.logger")
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_heartbeat_tolerates_getmyteams_error_shape(
+        self, mock_connect_http, mock_hb_http, mock_send, mock_logger
+    ):
+        """`cached_get` returns `{"error": ...}` on any request failure. The old
+        `for team in my_teams: team["teamId"]` iterated that dict's string keys
+        and raised `TypeError: string indices must be integers`. The handler
+        must now degrade gracefully: log the bad shape and skip the broadcast.
+
+        Asserting the guard *logged* (not just that `send` wasn't called) is
+        what makes this a real regression test — flask-socketio swallows the
+        old TypeError, so `send`-not-called passed even before the fix; the
+        guard log only happens on the fixed path (valid token, so the only
+        `logger.error` here is the shape guard)."""
+        mock_connect_http.return_value = []
+        mock_hb_http.return_value = {"error": "getMyTeams timed out"}
+
+        client = self.sio.test_client(
+            self.app,
+            query_string="teamId=t1&userId=u1&userName=TestUser",
+            headers={"Authorization": "Bearer valid-token"},
+        )
+        client.get_received()
+
+        client.emit("heartbeat", {
+            "is_online": True,
+            "user": {"userId": "u1", "userName": "TestUser"},
+        })
+
+        mock_hb_http.assert_called_once()
+        # Error shape => guarded (logged) and skipped before the broadcast.
+        mock_logger.error.assert_called_once()
+        mock_send.assert_not_called()
+        client.disconnect()
+
 
 if __name__ == "__main__":
     unittest.main()
