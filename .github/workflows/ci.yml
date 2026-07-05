@@ -72,10 +72,16 @@ jobs:
   # service before this — a merge only reached GCP via a manual rebuild.
   # Railway is unaffected (its own git auto-deploy). Keyless via WIF (repo
   # secrets GCP_WIF_PROVIDER + GCP_DEPLOY_SA, same as genos-api).
+  #
+  # COST SWITCH: deploys only when the repo/org variable DEPLOY_TO_GCP is
+  # "true". Unset (the default) = OFF, so merges are Railway-only. NOTE: this
+  # only stops CI from shipping new revisions — it does NOT reduce the GCP bill
+  # (Cloud SQL / OpenSearch VM / Redis / warm Cloud Run keep billing). To cut
+  # cost, pause or tear down the infra (see genos-docs ENVIRONMENTS.md).
   deploy:
     name: deploy to Cloud Run
     needs: [backend-flask]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_TO_GCP == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
