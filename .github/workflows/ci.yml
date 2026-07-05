@@ -66,3 +66,46 @@ jobs:
       # ruff is a standalone binary; no project deps needed.
       - run: pip install ruff
       - run: ruff check .
+
+  # Build + deploy to GCP Cloud Run on merge to main, gated on backend-flask
+  # (the required check) so a red test never ships. GCP had no CD for this
+  # service before this — a merge only reached GCP via a manual rebuild.
+  # Railway is unaffected (its own git auto-deploy). Keyless via WIF (repo
+  # secrets GCP_WIF_PROVIDER + GCP_DEPLOY_SA, same as genos-api).
+  #
+  # COST SWITCH: deploys only when the repo/org variable DEPLOY_TO_GCP is
+  # "true". Unset (the default) = OFF, so merges are Railway-only. NOTE: this
+  # only stops CI from shipping new revisions — it does NOT reduce the GCP bill
+  # (Cloud SQL / OpenSearch VM / Redis / warm Cloud Run keep billing). To cut
+  # cost, pause or tear down the infra (see genos-docs ENVIRONMENTS.md).
+  deploy:
+    name: deploy to Cloud Run
+    needs: [backend-flask]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_TO_GCP == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # mint the WIF OIDC token
+    env:
+      GCP_PROJECT: amplified-album-496413-t2
+      GCP_REGION: asia-northeast1
+      AR: asia-northeast1-docker.pkg.dev/amplified-album-496413-t2/genos
+    steps:
+      - uses: actions/checkout@v4
+      - name: Authenticate to Google Cloud (keyless WIF)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build + push sockets image (amd64 — Cloud Run requires it)
+        run: |
+          gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
+          docker build --platform linux/amd64 -t "$AR/sockets:${GITHUB_SHA}" -t "$AR/sockets:latest" .
+          docker push "$AR/sockets:${GITHUB_SHA}"
+          docker push "$AR/sockets:latest"
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy genos-sockets \
+            --project "$GCP_PROJECT" --region "$GCP_REGION" \
+            --image "$AR/sockets:${GITHUB_SHA}"
