@@ -1,5 +1,6 @@
 """
-Pin + Flag events: pin.add / pin.remove / flag.add / flag.remove.
+Pin + Flag events: pin.add / pin.remove / flag.add / flag.remove /
+flag.complete / flag.uncomplete.
 
 Both pin and flag are PER-USER bookmarks (not shared with other channel
 members) — pinning a channel only changes its sort position in YOUR
@@ -29,7 +30,7 @@ from socketio_events_v3._helpers import (
     room_for_user,
     with_ack,
 )
-from socketio_events_v3._http import delete, django_call, post
+from socketio_events_v3._http import delete, django_call, patch, post
 
 
 def register_pin_flag_events(socketio, namespace):
@@ -166,3 +167,54 @@ def register_pin_flag_events(socketio, namespace):
 
         logger.info(f"v3 flag.remove ok user={user_id} msg={message_id} corr={corr}")
         return ok_ack(correlation_id=corr)
+
+    # `flag.complete` / `flag.uncomplete` toggle a flag's "done" state
+    # (retained, not deleted — distinct from `flag.remove`). Both proxy to
+    # `PATCH /api/v3/messages/{id}/flag/` with the completed flag and
+    # broadcast the server-authoritative row (incl. `completedAt`) to the
+    # user's room, so every tab moves the row between the active and past
+    # flag lists and clears/re-lights the bubble indicator.
+    def _handle_flag_toggle(payload, *, completed, event_out, log_label):
+        corr = ensure_correlation_id(payload)
+        message_id = payload.get("message_id")
+        if not message_id:
+            return err_ack("VALIDATION_FAILED", "message_id is required.", correlation_id=corr)
+
+        access_token = request.headers.get("Authorization")
+        if not access_token:
+            return err_ack("UNAUTHENTICATED", "Missing access token.", correlation_id=corr)
+
+        flag = django_call(
+            access_token=access_token,
+            method=patch,
+            url=f"api/v3/messages/{message_id}/flag/",
+            data={"completed": completed},
+        )
+
+        user_id = request.args.get("userId")
+        emit(
+            event_out,
+            {
+                "flag": flag,
+                "correlation_id": corr,
+            },
+            to=room_for_user(user_id),
+            namespace=namespace,
+        )
+
+        logger.info(f"v3 {log_label} ok user={user_id} msg={message_id} corr={corr}")
+        return ok_ack(data=flag, correlation_id=corr)
+
+    @socketio.on("flag.complete", namespace=namespace)
+    @with_ack("flag.complete")
+    def handle_flag_complete(payload):
+        return _handle_flag_toggle(
+            payload, completed=True, event_out="flag.completed", log_label="flag.complete"
+        )
+
+    @socketio.on("flag.uncomplete", namespace=namespace)
+    @with_ack("flag.uncomplete")
+    def handle_flag_uncomplete(payload):
+        return _handle_flag_toggle(
+            payload, completed=False, event_out="flag.uncompleted", log_label="flag.uncomplete"
+        )

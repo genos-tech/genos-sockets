@@ -549,5 +549,101 @@ class TestFlagRemove(unittest.TestCase):
         client.disconnect(namespace="/v3")
 
 
+class TestFlagCompleteUncomplete(unittest.TestCase):
+    def setUp(self):
+        self.app, self.sio = create_v3_app()
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.pin_flag_handlers.django_call")
+    def test_complete_proxies_patch_true_and_broadcasts_completed(
+        self, mock_call, mock_connect
+    ):
+        mock_connect.side_effect = connect_dispatch(channels=[{"id": "c-1", "kind": 2}])
+        flag_row = {"id": "flag-uuid", "messageId": "m-1", "completedAt": "2026-07-12T00:00:00Z"}
+        mock_call.return_value = flag_row
+
+        client = v3_connect(self.sio, self.app)
+        ack = client.emit(
+            "flag.complete",
+            {"message_id": "m-1", "correlation_id": "fc-1"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+        self.assertEqual(ack["data"], flag_row)
+        # Proxied PATCH carries {"completed": True}.
+        self.assertEqual(mock_call.call_args.kwargs["data"], {"completed": True})
+        self.assertIn("m-1", mock_call.call_args.kwargs["url"])
+
+        received = client.get_received(namespace="/v3")
+        completed = [m for m in received if m["name"] == "flag.completed"]
+        self.assertEqual(len(completed), 1)
+        self.assertEqual(completed[0]["args"][0]["flag"], flag_row)
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.pin_flag_handlers.django_call")
+    def test_uncomplete_proxies_patch_false_and_broadcasts_uncompleted(
+        self, mock_call, mock_connect
+    ):
+        mock_connect.side_effect = connect_dispatch(channels=[{"id": "c-1", "kind": 2}])
+        flag_row = {"id": "flag-uuid", "messageId": "m-1", "completedAt": None}
+        mock_call.return_value = flag_row
+
+        client = v3_connect(self.sio, self.app)
+        ack = client.emit(
+            "flag.uncomplete",
+            {"message_id": "m-1", "correlation_id": "fu-1"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+        self.assertEqual(mock_call.call_args.kwargs["data"], {"completed": False})
+
+        received = client.get_received(namespace="/v3")
+        uncompleted = [m for m in received if m["name"] == "flag.uncompleted"]
+        self.assertEqual(len(uncompleted), 1)
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.pin_flag_handlers.django_call")
+    @patch("socketio_events_v3.pin_flag_handlers.emit")
+    def test_complete_broadcast_scope_is_user_room_only(
+        self, mock_emit, mock_call, mock_connect
+    ):
+        mock_connect.side_effect = connect_dispatch(channels=[{"id": "c-1", "kind": 2}])
+        mock_call.return_value = {"id": "flag-uuid", "completedAt": "2026-07-12T00:00:00Z"}
+
+        client = v3_connect(self.sio, self.app)
+        ack = client.emit(
+            "flag.complete",
+            {"message_id": "m-1", "correlation_id": "fc-2"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+        self.assertEqual(mock_emit.call_count, 1)
+        args, kwargs = mock_emit.call_args
+        self.assertEqual(args[0], "flag.completed")
+        self.assertEqual(kwargs["to"], room_for_user("u1"))
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.pin_flag_handlers.django_call")
+    def test_validation_failed_missing_message_id(self, mock_call, mock_connect):
+        mock_connect.side_effect = connect_dispatch(channels=[])
+        client = v3_connect(self.sio, self.app)
+        ack = client.emit(
+            "flag.complete",
+            {"correlation_id": "fc-3"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertFalse(ack["ok"])
+        self.assertEqual(ack["code"], "VALIDATION_FAILED")
+        self.assertEqual(mock_call.call_count, 0)
+        client.disconnect(namespace="/v3")
+
+
 if __name__ == "__main__":
     unittest.main()
