@@ -24,6 +24,10 @@ REJECT_CONFIG = {
         "log_label": "GM",
         "item_text": "Request has been rejected to join the GM.",
     },
+    "reject_note_access_request": {
+        "log_label": "note access",
+        "item_text": "Your request to access the note has been declined.",
+    },
 }
 
 
@@ -150,3 +154,7 @@ def register_reject_request_events(socketio):
     @socketio.on("reject_join_gm_request")
     def handle_reject_join_gm_request(data):
         _handle_reject(data, REJECT_CONFIG["reject_join_gm_request"])
+
+    @socketio.on("reject_note_access_request")
+    def handle_reject_note_access_request(data):
+        _handle_reject(data, REJECT_CONFIG["reject_note_access_request"])
