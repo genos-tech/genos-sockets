@@ -230,6 +230,80 @@ def register_message_events(socketio, namespace):
         )
         return ok_ack(data=updated, correlation_id=corr)
 
+    @socketio.on("task_card.updated", namespace=namespace)
+    @with_ack("task_card.updated")
+    def handle_task_card_updated(payload):
+        """Rewrite a task's PM "card" header message after the task's
+        metadata changed, and broadcast `message.updated` so every PM
+        viewer's card refreshes live.
+
+        Proxies to `PATCH /api/v3/tasks/{task_id}/card-message/` (keyed by
+        task_id, not message_id, so it works even when the editor's client
+        doesn't have the PM channel loaded). The card body is built
+        client-side, so `body` rides in on the payload.
+
+        Payload: {task_id, body, body_text?, metadata?, correlation_id}.
+
+        Restores the pre-v3 `socket.emit("message", {methodType:"PUT"})`
+        card-sync whose legacy handler was dropped in the v3 migration.
+        Authorization (PM-channel membership) is enforced by Django.
+        """
+        corr = ensure_correlation_id(payload)
+        task_id = payload.get("task_id")
+        body = payload.get("body")
+        body_text = payload.get("body_text") or ""
+        metadata = payload.get("metadata") or {}
+
+        if task_id is None:
+            return err_ack(
+                "VALIDATION_FAILED",
+                "task_id is required.",
+                correlation_id=corr,
+            )
+        if body is None or not isinstance(body, list):
+            return err_ack(
+                "VALIDATION_FAILED",
+                "body must be a non-empty list of blocks.",
+                correlation_id=corr,
+            )
+
+        access_token = request.headers.get("Authorization")
+        if not access_token:
+            return err_ack(
+                "UNAUTHENTICATED",
+                "Missing access token.",
+                correlation_id=corr,
+            )
+
+        updated = django_call(
+            access_token=access_token,
+            method=patch,
+            url=f"api/v3/tasks/{task_id}/card-message/",
+            data={"body": body, "body_text": body_text, "metadata": metadata},
+        )
+
+        # No linked PM card message (task predates the feature, sub-task,
+        # or no PM channel): Django returns `{"updated": false}` with no
+        # `id`. Nothing to broadcast — ack ok so the client doesn't toast
+        # a spurious error.
+        if not updated or not updated.get("id"):
+            return ok_ack(data=None, correlation_id=corr)
+
+        kind = updated.get("channelKind")
+        cid = updated.get("channelId")
+        emit(
+            "message.updated",
+            {**updated, "correlation_id": corr},
+            to=room_for_channel(kind, cid),
+            namespace=namespace,
+        )
+
+        logger.info(
+            f"v3 task_card.updated ok user={request.args.get('userId')} "
+            f"task={task_id} msg={updated.get('id')} corr={corr}"
+        )
+        return ok_ack(data=updated, correlation_id=corr)
+
     @socketio.on("message.delete", namespace=namespace)
     @with_ack("message.delete")
     def handle_message_delete(payload):
