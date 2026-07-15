@@ -20,6 +20,30 @@ _TARGET_LABELS = {
 }
 
 
+def _build_item_optionals(*, target_kind, target_id, target_name):
+    """Routing payload so the card can link to the thing it names.
+
+    Deliberately reuses the exact keys the join-REQUEST handlers store
+    (`project_id`/`project_name`, `gm_id`/`gm_name`) so the FE resolves
+    requests and activities through one path rather than learning a second
+    vocabulary for the same two objects.
+
+    Note the id types differ and are not interchangeable: a project's is the
+    LEGACY integer (the FE matches `chat.project.projectId`), a GM's is the v3
+    Channel UUID (matches `chat.chatId`).
+
+    Returns None when there's no id — the receiver still gets the notice, just
+    without a link. Older clients don't send one.
+    """
+    if not target_id:
+        return None
+    if target_kind == "project":
+        return {"project_id": target_id, "project_name": target_name}
+    if target_kind == "gm":
+        return {"gm_id": target_id, "gm_name": target_name}
+    return None
+
+
 def _build_item_body(
     *,
     team_id,
@@ -100,12 +124,18 @@ def register_members_added_notice_events(socketio):
         path instead of giving this handler a second way to mutate
         membership.
 
-        Payload: {target_kind: "project"|"gm", target_name, receiver_ids}.
-        `item_type: 0` = plain activity card (no approve/reject) — the FE's
-        `ITEM_TYPE_CONFIG` has no entry for 0, so it renders informational
-        by construction. `POST inbox/` also schedules the webpush.
+        Payload: {target_kind: "project"|"gm", target_id, target_name,
+        receiver_ids}. `item_type: 0` = plain activity card (no
+        approve/reject) — the FE's `ITEM_TYPE_CONFIG` has no entry for 0, so
+        it renders informational by construction. `POST inbox/` also schedules
+        the webpush.
+
+        `target_id` lets the card link to the thing it names. Optional: a
+        client that predates it still gets a working (unlinked) notice, so
+        this handler must never require it.
         """
         target_kind = data.get("target_kind")
+        target_id = data.get("target_id")
         target_name = data.get("target_name") or ""
         receiver_ids = data.get("receiver_ids") or []
 
@@ -140,6 +170,11 @@ def register_members_added_notice_events(socketio):
             target_kind=target_kind,
             target_name=target_name,
         )
+        item_optionals = _build_item_optionals(
+            target_kind=target_kind,
+            target_id=target_id,
+            target_name=target_name,
+        )
 
         for receiver_id in receiver_ids:
             # Never notify the actor about their own action, and never
@@ -157,6 +192,7 @@ def register_members_added_notice_events(socketio):
                         "receiver_id": receiver_id,
                         "item_body": item_body,
                         "item_type": 0,
+                        "item_optionals": item_optionals,
                     },
                 )
             except Exception:  # noqa: BLE001
@@ -198,6 +234,11 @@ def register_members_added_notice_events(socketio):
                     "itemType": notice_response["data"]["itemType"],
                     "isRead": notice_response["data"]["isRead"],
                     "tsSent": notice_response["data"]["tsSent"],
+                    # The client stores this payload verbatim, so anything
+                    # omitted here is missing from the live card until a full
+                    # refetch. Falls back to what we sent, so the notice still
+                    # links on an API that predates the echo.
+                    "itemOptionals": notice_response["data"].get("itemOptionals", item_optionals),
                 },
                 "receiver": receiver_id,
             }

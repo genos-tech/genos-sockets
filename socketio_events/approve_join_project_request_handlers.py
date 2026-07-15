@@ -71,6 +71,21 @@ def register_approve_join_project_request_events(socketio):
                 },
             ]
 
+            # Carry the routing ids so the requester's card can link to the
+            # project it names. Same keys the join REQUEST stores, so the FE
+            # resolves both through one path. The approve response reads them
+            # off that original request item, so they're always present here.
+            #
+            # Only meaningful on an APPROVAL: the requester is now a member, so
+            # the project is in their own chat list and the link resolves. The
+            # reject / "waiting for approval" receipts deliberately carry none
+            # — the target is inaccessible to them by construction, and a link
+            # that 404s is worse than plain text.
+            item_optionals = {
+                "project_id": prj_join_response["project"],
+                "project_name": prj_join_response["projectName"],
+            }
+
             approved_msg_response = http_request_with_token(
                 access_token=access_token,
                 method=methodType.POST,
@@ -81,6 +96,7 @@ def register_approve_join_project_request_events(socketio):
                     "receiver_id": prj_join_response["attendee"],
                     "item_body": item_body,
                     "item_type": 0,
+                    "item_optionals": item_optionals,
                 },
             )
 
@@ -94,6 +110,13 @@ def register_approve_join_project_request_events(socketio):
                     "itemType": approved_msg_response["data"]["itemType"],
                     "isRead": approved_msg_response["data"]["isRead"],
                     "tsSent": approved_msg_response["data"]["tsSent"],
+                    # The client stores this payload verbatim, so anything
+                    # omitted here is missing from the live card until a full
+                    # refetch. Falls back to what we sent, so the notice still
+                    # links on an API that predates the echo.
+                    "itemOptionals": approved_msg_response["data"].get(
+                        "itemOptionals", item_optionals
+                    ),
                 },
                 "receiver": prj_join_response["attendee"],
             }
