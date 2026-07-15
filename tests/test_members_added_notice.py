@@ -102,6 +102,107 @@ class TestMembersAddedNotice(unittest.TestCase):
 
     @patch(f"{HANDLER}.send")
     @patch(f"{HANDLER}.http_request_with_token")
+    def test_project_notice_carries_the_routing_ids(self, mock_http, mock_send):
+        """So the card can link to the project it names.
+
+        Reuses the exact keys the join-REQUEST handlers store, so the FE
+        resolves requests and activities through one path.
+        """
+        mock_http.side_effect = [_inbox_response(11)]
+        client = _connect(self.sio, self.app)
+
+        client.emit(
+            "members_added_notice",
+            {
+                "target_kind": "project",
+                "target_id": 42,
+                "target_name": "Apollo",
+                "receiver_ids": ["u1"],
+            },
+        )
+
+        post = _inbox_posts(mock_http)[0]
+        self.assertEqual(
+            post.kwargs["data"]["item_optionals"],
+            {"project_id": 42, "project_name": "Apollo"},
+        )
+        client.disconnect()
+
+    @patch(f"{HANDLER}.send")
+    @patch(f"{HANDLER}.http_request_with_token")
+    def test_gm_notice_carries_the_channel_uuid(self, mock_http, mock_send):
+        """A GM's id is the v3 Channel UUID, NOT a legacy integer."""
+        mock_http.side_effect = [_inbox_response(11)]
+        client = _connect(self.sio, self.app)
+
+        client.emit(
+            "members_added_notice",
+            {
+                "target_kind": "gm",
+                "target_id": "gm-channel-uuid",
+                "target_name": "Squad",
+                "receiver_ids": ["u1"],
+            },
+        )
+
+        post = _inbox_posts(mock_http)[0]
+        self.assertEqual(
+            post.kwargs["data"]["item_optionals"],
+            {"gm_id": "gm-channel-uuid", "gm_name": "Squad"},
+        )
+        client.disconnect()
+
+    @patch(f"{HANDLER}.send")
+    @patch(f"{HANDLER}.http_request_with_token")
+    def test_live_payload_carries_the_optionals_too(self, mock_http, mock_send):
+        """The client stores the `send()` body verbatim.
+
+        Omitting them here would leave the live card unlinked until the next
+        full refetch — live and refetched would disagree.
+        """
+        mock_http.side_effect = [_inbox_response(11)]
+        client = _connect(self.sio, self.app)
+
+        client.emit(
+            "members_added_notice",
+            {
+                "target_kind": "project",
+                "target_id": 42,
+                "target_name": "Apollo",
+                "receiver_ids": ["u1"],
+            },
+        )
+
+        sent = mock_send.call_args_list[0].args[0]
+        self.assertEqual(
+            sent["data"]["itemOptionals"], {"project_id": 42, "project_name": "Apollo"}
+        )
+        client.disconnect()
+
+    @patch(f"{HANDLER}.send")
+    @patch(f"{HANDLER}.http_request_with_token")
+    def test_a_client_that_sends_no_target_id_still_gets_a_notice(self, mock_http, mock_send):
+        """`target_id` is new — an older client omits it.
+
+        The notice must still be created and delivered, just unlinked. It must
+        never become a requirement.
+        """
+        mock_http.side_effect = [_inbox_response(11)]
+        client = _connect(self.sio, self.app)
+
+        client.emit(
+            "members_added_notice",
+            {"target_kind": "project", "target_name": "Apollo", "receiver_ids": ["u1"]},
+        )
+
+        posts = _inbox_posts(mock_http)
+        self.assertEqual(len(posts), 1)
+        self.assertIsNone(posts[0].kwargs["data"]["item_optionals"])
+        self.assertEqual(mock_send.call_count, 1)
+        client.disconnect()
+
+    @patch(f"{HANDLER}.send")
+    @patch(f"{HANDLER}.http_request_with_token")
     def test_card_names_the_actor_and_the_target(self, mock_http, mock_send):
         mock_http.side_effect = [_inbox_response(11)]
         client = _connect(self.sio, self.app)

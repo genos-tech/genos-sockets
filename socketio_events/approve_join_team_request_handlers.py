@@ -76,6 +76,15 @@ def register_approve_join_team_request_events(socketio):
                 },
             ]
 
+            # Same key the join REQUEST stores, so the FE resolves both through
+            # one path. No team id: the inbox GET is team-scoped, so a team
+            # card always refers to the team being viewed.
+            #
+            # Only meaningful on an APPROVAL — the requester is now a member,
+            # so the team resolves for them. The reject / "waiting for
+            # approval" receipts deliberately carry none.
+            item_optionals = {"team_name": connected_user_team_name}
+
             approved_msg_response = http_request_with_token(
                 access_token=access_token,
                 method=methodType.POST,
@@ -86,6 +95,7 @@ def register_approve_join_team_request_events(socketio):
                     "receiver_id": prj_join_response["attendee"],
                     "item_body": item_body,
                     "item_type": 0,
+                    "item_optionals": item_optionals,
                 },
             )
 
@@ -99,6 +109,13 @@ def register_approve_join_team_request_events(socketio):
                     "itemType": approved_msg_response["data"]["itemType"],
                     "isRead": approved_msg_response["data"]["isRead"],
                     "tsSent": approved_msg_response["data"]["tsSent"],
+                    # The client stores this payload verbatim, so anything
+                    # omitted here is missing from the live card until a full
+                    # refetch. Falls back to what we sent, so the notice still
+                    # links on an API that predates the echo.
+                    "itemOptionals": approved_msg_response["data"].get(
+                        "itemOptionals", item_optionals
+                    ),
                 },
                 "receiver": prj_join_response["attendee"],
             }
