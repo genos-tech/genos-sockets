@@ -52,6 +52,9 @@ from socketio_events.heartbeat_handlers import register_heartbeat_events
 from socketio_events.join_gm_request_handlers import register_join_gm_request_events
 from socketio_events.join_project_request_handlers import register_join_project_request_events
 from socketio_events.join_team_request_handlers import register_join_team_request_events
+from socketio_events.members_added_notice_handlers import (
+    register_members_added_notice_events,
+)
 from socketio_events.note_access_request_handlers import (
     register_approve_note_access_request_events,
     register_note_access_request_events,
@@ -119,6 +122,7 @@ register_task_body_mention_events(socketio)
 register_note_mention_events(socketio)
 register_note_access_request_events(socketio)
 register_approve_note_access_request_events(socketio)
+register_members_added_notice_events(socketio)
 register_reject_request_events(socketio)
 
 # Unified v3 messaging handlers — registered on the `/v3` namespace so
