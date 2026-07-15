@@ -187,6 +187,49 @@ class TestMembersAddedNotice(unittest.TestCase):
 
     @patch(f"{HANDLER}.send")
     @patch(f"{HANDLER}.http_request_with_token")
+    def test_survives_the_error_dict_that_a_rejected_POST_actually_returns(
+        self, mock_http, mock_send
+    ):
+        # `http_request_with_token` SWALLOWS HTTP errors and returns
+        # `{"error": ...}` instead of raising (main_handler.py) — so the
+        # try/except catches nothing and this shape reaches the send-body
+        # construction. It used to KeyError there and kill the loop, so u2
+        # lost its notice because u1's POST was rejected. Caught by driving
+        # the live server with a bad token; the original mock only ever
+        # returned the success shape or raised, which the real function
+        # never does.
+        mock_http.side_effect = [
+            {"error": "401 Client Error: Unauthorized"},
+            _inbox_response(12),
+        ]
+        client = _connect(self.sio, self.app)
+
+        client.emit(
+            "members_added_notice",
+            {"target_kind": "project", "target_name": "Apollo", "receiver_ids": ["u1", "u2"]},
+        )
+
+        # u1 is skipped, u2 still gets its card.
+        self.assertEqual(mock_send.call_count, 1)
+        self.assertEqual(mock_send.call_args_list[0].kwargs["to"], "u2")
+        client.disconnect()
+
+    @patch(f"{HANDLER}.send")
+    @patch(f"{HANDLER}.http_request_with_token")
+    def test_survives_a_non_dict_response(self, mock_http, mock_send):
+        mock_http.side_effect = [None]
+        client = _connect(self.sio, self.app)
+
+        client.emit(
+            "members_added_notice",
+            {"target_kind": "gm", "target_name": "Squad", "receiver_ids": ["u1"]},
+        )
+
+        mock_send.assert_not_called()
+        client.disconnect()
+
+    @patch(f"{HANDLER}.send")
+    @patch(f"{HANDLER}.http_request_with_token")
     def test_rejects_an_unknown_target_kind_outright(self, mock_http, mock_send):
         client = _connect(self.sio, self.app)
 

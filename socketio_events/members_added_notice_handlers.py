@@ -167,6 +167,18 @@ def register_members_added_notice_events(socketio):
                 )
                 continue
 
+            # `http_request_with_token` SWALLOWS HTTP errors and returns
+            # `{"error": "..."}` rather than raising — so the try/except above
+            # catches almost nothing, and a failed POST reaches here as a dict
+            # with no "data". Without this guard that KeyError'd and killed the
+            # whole loop, costing every LATER receiver their notice too.
+            if not isinstance(notice_response, dict) or "data" not in notice_response:
+                logger.error(
+                    f"members_added_notice: inbox POST rejected for "
+                    f"receiver={receiver_id}: {notice_response}"
+                )
+                continue
+
             # `inbox/` dedupes on (team, sender, receiver, item_body, type)
             # and SKIPS `serializer.save()` on a hit — so `itemId` comes back
             # None. There's no new row to deliver anyway (this exact card is
