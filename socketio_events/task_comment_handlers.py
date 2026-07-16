@@ -25,8 +25,11 @@ def register_task_comment_events(socketio):
 
         method_type = data["method_type"]
         task_id = -1
-        project_name = data["project_name"]
-        is_private = data["is_private"]
+        # `.get` rather than `[...]`: the DELETE emit comes from the comment
+        # bubble, which knows neither of these (they're editor-scoped), and
+        # both are only echoed back on the broadcast.
+        project_name = data.get("project_name")
+        is_private = data.get("is_private", False)
         mentioned_user_ids = []
 
         if method_type == methodType.POST.value:
@@ -105,6 +108,50 @@ def register_task_comment_events(socketio):
                 "isEdited": True,
                 "isPrivate": is_private,
             }
+
+        elif method_type == methodType.DELETE.value:
+            # Soft-delete a task comment. Django keeps the row (the
+            # per-task `comment_id` sequence depends on it) and filters it
+            # out of every live read.
+            task_id = data["task_id"]
+            comment_id = data["comment_id"]
+            response = http_request_with_token(
+                access_token=access_token,
+                method=methodType.DELETE,
+                url="task/comment/",
+                queries={"task_id": task_id, "comment_id": comment_id},
+            )
+
+            # Unlike the POST/PUT branches — which index into `response`
+            # and would raise on a failure — a delete that Django refused
+            # (404, network drop) must not be broadcast: peers would drop
+            # a comment that still exists, and only a reload would bring
+            # it back. `http_request_with_token` swallows the exception
+            # and returns `{"error": ...}`, so check before trusting it.
+            if not isinstance(response, dict) or "error" in response:
+                logger.warning(
+                    f"task_comment DELETE failed: task={task_id} "
+                    f"comment={comment_id} response={response}"
+                )
+                return
+
+            response_data = {
+                "wsType": "task",
+                "projectId": data["project_id"],
+                "taskId": task_id,
+                "commentId": comment_id,
+                # Authoritative live count from Django. The FE bumps the PM
+                # card's comment chip from this payload; on delete it must
+                # SET (a `max()` can only ever grow).
+                "taskCommentCount": response.get("taskCommentCount"),
+                "isDeleted": True,
+                "isEdited": False,
+                "isPrivate": is_private,
+            }
+
+        else:
+            logger.warning(f"task_comment: unsupported method_type `{method_type}`")
+            return
 
         send_to = f"prj-{data['project_id']}"
         logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
