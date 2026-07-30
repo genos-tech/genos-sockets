@@ -60,6 +60,9 @@ from socketio_events.note_access_request_handlers import (
     register_note_access_request_events,
 )
 from socketio_events.note_mention_handlers import register_note_mention_events
+from socketio_events.ownership_claim_notice_handlers import (
+    register_ownership_claim_notice_events,
+)
 from socketio_events.reject_request_handlers import register_reject_request_events
 from socketio_events.task_body_mention_handlers import register_task_body_mention_events
 from socketio_events.task_comment_handlers import register_task_comment_events
@@ -124,6 +127,7 @@ register_note_access_request_events(socketio)
 register_approve_note_access_request_events(socketio)
 register_members_added_notice_events(socketio)
 register_reject_request_events(socketio)
+register_ownership_claim_notice_events(socketio)
 
 # Unified v3 messaging handlers — registered on the `/v3` namespace so
 # they live parallel to the legacy `/` events without conflict.
