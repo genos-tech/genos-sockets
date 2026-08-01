@@ -5,12 +5,42 @@ sys.path.append("..")
 import traceback
 
 from flask import request
-from flask_socketio import emit, join_room
+from flask_socketio import disconnect, emit, join_room
 
 from django_request_handlers.main_handler import http_request_with_token, methodType
 from utils.custom_logger import CustomLogger
 
 logger = CustomLogger.setup_logger()
+
+
+def _resolve_token_user_id(access_token):
+    """The user id the TOKEN belongs to, or None if it isn't valid.
+
+    `http_request_with_token` never raises — it swallows transport and
+    HTTP errors into `{"error": ...}` — so a 401 arrives as a dict with an
+    `error` key, not an exception. Anything that isn't a dict carrying an
+    `id` is treated as failure, which keeps this fail-closed.
+    """
+    me = http_request_with_token(
+        access_token=access_token,
+        method=methodType.GET,
+        url="user/me/",
+    )
+    if not isinstance(me, dict) or me.get("error") or not me.get("id"):
+        return None
+    return str(me["id"])
+
+
+def _member_team_ids(access_token, user_id):
+    teams = http_request_with_token(
+        access_token=access_token,
+        method=methodType.GET,
+        url="team/getMyTeams/",
+        queries={"user_id": user_id},
+    )
+    if not isinstance(teams, list):
+        return set()
+    return {str(t.get("teamId")) for t in teams if isinstance(t, dict)}
 
 
 def register_connect_events(socketio):
@@ -40,24 +70,77 @@ def register_connect_events(socketio):
             )
             return
 
+        # Bind the connection to a token-verified identity BEFORE joining
+        # any room. This namespace previously checked only that the
+        # Authorization header was NON-EMPTY and then joined
+        # `join_room(userId)` / `join_room(teamId)` straight from the
+        # query string — so `Authorization: x` was enough to:
+        #
+        #   * sit in any team's room and passively harvest the identity
+        #     and online status of every member, because the `heartbeat`
+        #     handler broadcasts each member's profile to `teamId`; and
+        #   * sit in any user's room and receive their inbox traffic —
+        #     eleven `send(..., to=<user_id>)` sites across the
+        #     join/approve/reject/note-access/ownership-claim handlers.
+        #
+        # `/v3` was hardened this way (`socketio_events_v3/connect_handlers.py`);
+        # this namespace was registered alongside it and missed the pass.
+        #
+        # Verifying `userId` once here also makes every downstream
+        # `request.args.get("userId")` trustworthy — `request.args` is
+        # fixed for the connection's lifetime. That matters beyond the room
+        # joins: `cached_get` deliberately omits the token from its cache
+        # key and relies on callers putting every authorization-relevant
+        # id into `queries`, and its one caller (`heartbeat`) passes this
+        # very `userId`.
+        auth_user_id = _resolve_token_user_id(access_token)
+        if not auth_user_id:
+            logger.warning("connect: token validation failed")
+            emit("auth_error", {"message": "Authorization token is missing or invalid"})
+            disconnect()
+            return False
+        if connected_user_id is not None and auth_user_id != str(connected_user_id):
+            logger.warning(
+                f"connect: userId spoof rejected claimed={connected_user_id} "
+                f"token_user={auth_user_id}"
+            )
+            disconnect()
+            return False
+
         try:
-            # Personal + team rooms — still used by the surviving non-chat
-            # event surfaces (notifications, task events, request/approve
+            # Personal room — joined with the TOKEN-derived id, never the
+            # client's claim. Still used by the surviving non-chat event
+            # surfaces (notifications, task events, request/approve
             # handlers). The DM/GM/MDM room joins that used to live here
             # were deleted alongside the legacy chat WS handlers in
             # Phase 4; v3 chat traffic uses the `/v3` namespace's
             # `channel.subscribe` event instead.
-            join_room(connected_user_id)
-            join_room(team_id)
+            join_room(auth_user_id)
+
+            # Team room only when the authenticated user really belongs to
+            # the claimed team. `getMyTeams` is asked with the
+            # token-derived id so the membership set is authoritative.
+            if team_id:
+                if str(team_id) in _member_team_ids(access_token, auth_user_id):
+                    join_room(team_id)
+                else:
+                    logger.warning(
+                        f"connect: teamId not a member — skipping team room "
+                        f"user={auth_user_id} claimed_team={team_id}"
+                    )
 
             # Project rooms — task_comment_handlers / task_body_mention_handlers
             # broadcast to `prj-{project_id}` for cross-pane task realtime.
+            # Django scopes this list to the caller, so it is authoritative.
             response = http_request_with_token(
                 access_token=access_token,
                 method=methodType.GET,
                 url="project/projects/",
-                queries={"attendee_id": connected_user_id, "team_id": team_id},
+                queries={"attendee_id": auth_user_id, "team_id": team_id},
             )
+            if not isinstance(response, list):
+                logger.warning(f"connect: project list unavailable for user={auth_user_id}")
+                return
             for project in response:
                 project_id = project.get("projectId")
                 if project_id is None:
