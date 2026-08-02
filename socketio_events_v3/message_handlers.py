@@ -25,6 +25,7 @@ from socketio_events_v3._helpers import (
     err_ack,
     logger,
     ok_ack,
+    public_fields,
     room_for_channel,
     with_ack,
 )
@@ -88,6 +89,11 @@ def register_message_events(socketio, namespace):
         # `activity.created` events; the per-channel `message.created`
         # broadcast stays activity-free so non-recipients don't see them.
         activities = message.pop("_v3_activities", []) or []
+        # Everything else with a leading underscore goes too — see
+        # `public_fields`. The named pop above stays because this handler
+        # needs the value; the sweep is what makes the convention hold
+        # for keys nobody remembered to pop.
+        message = public_fields(message)
 
         # Broadcast `message.created` to every member of the channel.
         # The sender's own session is in the room too — the FE de-dupes
