@@ -741,3 +741,59 @@ class TestTaskCardUpdated(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InternalKeysNeverBroadcast(unittest.TestCase):
+    """No underscore-prefixed key from Django ever reaches a client.
+
+    `_v3_activities` is stripped by name, and there is a test for it.
+    This is the generalisation: the NEXT internal key someone adds to
+    the Django→Flask hop gets caught here rather than being broadcast to
+    every member of the channel until somebody notices.
+
+    The convention is worth defending because of what these keys are.
+    `_v3_activities` is per-recipient notification data — who was
+    mentioned, and how — so broadcasting it to a channel hands everyone
+    else's notifications to everyone in the room. That is a disclosure,
+    not a cosmetic leak.
+    """
+
+    def setUp(self):
+        self.app, self.sio = create_v3_app()
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
+    def test_no_underscore_key_survives_into_a_broadcast(self, mock_msg, mock_connect):
+        mock_connect.side_effect = connect_dispatch(channels=[{"id": "c-1", "kind": 2}])
+        mock_msg.return_value = {
+            "id": "m-1",
+            "channelKind": 2,
+            "channelId": "c-1",
+            "_v3_activities": [{"id": "a-1", "recipientUserId": "u1"}],
+            # A hypothetical future internal key. Nothing strips this by
+            # name, so if it reaches the client the convention is not
+            # actually enforced anywhere.
+            "_internal_debug": {"secret": "should never ship"},
+        }
+        client = v3_connect(self.sio, self.app)
+        ack = client.emit(
+            "message.send",
+            {"channel_id": "c-1", "body": [{"type": "p"}], "correlation_id": "leak-1"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+
+        received = client.get_received(namespace="/v3")
+        created = _by_name(received, "message.created")
+        self.assertEqual(len(created), 1)
+        payload = created[0]["args"][0]
+        leaked = [k for k in payload if k.startswith("_")]
+        self.assertEqual(
+            leaked,
+            [],
+            f"internal keys reached the channel broadcast: {leaked}",
+        )
+        # And the same for the ack, which goes back to the sender.
+        self.assertEqual([k for k in ack["data"] if k.startswith("_")], [])
+        client.disconnect(namespace="/v3")

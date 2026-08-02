@@ -121,6 +121,26 @@ def ensure_correlation_id(payload):
 # ---- Room names ------------------------------------------------------------
 
 
+def public_fields(message):
+    """A Django response with every internal key removed.
+
+    Keys prefixed with `_` are the Django→Flask hop's private channel —
+    `_v3_activities` is the one that exists today, carrying PER-RECIPIENT
+    notification data (who was mentioned, and how). Broadcasting that to
+    a channel hands everyone else's notifications to everyone in the
+    room, which is a disclosure rather than a cosmetic leak.
+
+    That key was stripped BY NAME, which enforced nothing: a test adding
+    a second underscore key watched it sail into the broadcast. Stripping
+    by prefix makes the convention true instead of merely documented, so
+    the next internal key is safe by default rather than safe if someone
+    remembers.
+    """
+    if not isinstance(message, dict):
+        return message
+    return {k: v for k, v in message.items() if not str(k).startswith("_")}
+
+
 def room_for_channel(kind, channel_id):
     """`channel:{kind}:{id}` — used for broadcasting message/reaction/
     read events to all subscribers of one channel.
