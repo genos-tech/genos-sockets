@@ -15,28 +15,28 @@ operations, then broadcasts the results over Socket.IO rooms.
 
 ## Layout
 
-| Path                     | What it is                                                    |
-| ------------------------ | ------------------------------------------------------------ |
-| `app.py`                 | Entry point — gevent patch, Flask app, `/health`, handler wiring |
-| `config/config.py`       | Env-driven config (secrets, CORS, Django base URL)           |
-| `socketio_events/`       | Socket.IO event handlers (join, approve, mention, reaction…) |
-| `socketio_events_v3/`    | v3 channel/subscribe/resync handlers                         |
-| `django_request_handlers/` | HTTP client to genos-api (token-forwarding, caching, retries) |
-| `utils/`                 | Logging, mention resolution, ack helpers                     |
-| `tests/`                 | pytest suite (`pytest.ini`)                                  |
-| `swagger.yaml`           | Event/API reference                                          |
+| Path                       | What it is                                                       |
+| -------------------------- | ---------------------------------------------------------------- |
+| `app.py`                   | Entry point — gevent patch, Flask app, `/health`, handler wiring |
+| `config/config.py`         | Env-driven config (secrets, CORS, Django base URL)               |
+| `socketio_events/`         | Socket.IO event handlers (join, approve, mention, reaction…)     |
+| `socketio_events_v3/`      | v3 channel/subscribe/resync handlers                             |
+| `django_request_handlers/` | HTTP client to genos-api (token-forwarding, caching, retries)    |
+| `utils/`                   | Logging, mention resolution, ack helpers                         |
+| `tests/`                   | pytest suite (`pytest.ini`)                                      |
+| `WEBSOCKET_EVENTS.md`      | Event reference — every event and the room it goes to            |
 
 ## Environment variables
 
 Read in `config/config.py` and `app.py`:
 
-| Variable          | Default                          | Notes                                              |
-| ----------------- | -------------------------------- | -------------------------------------------------- |
-| `PORT`            | `8889`                           | Listen port (Railway injects this).                |
-| `DJANGO_BASEURL`  | `http://localhost:8890/api/v2`   | Base URL of genos-api. Set to the real host in prod. |
-| `FLASK_SECRET_KEY`| `dev-only-change-me`             | Flask session secret.                              |
-| `JWT_SECRET_KEY`  | `dev-only-change-me`             | **Must match genos-api's JWT secret.**             |
-| `CORS_ORIGINS`    | `http://localhost:3000`          | Comma-separated allowlist, or `*`.                 |
+| Variable           | Default                        | Notes                                                |
+| ------------------ | ------------------------------ | ---------------------------------------------------- |
+| `PORT`             | `8889`                         | Listen port (Railway injects this).                  |
+| `DJANGO_BASEURL`   | `http://localhost:8890/api/v2` | Base URL of genos-api. Set to the real host in prod. |
+| `FLASK_SECRET_KEY` | `dev-only-change-me`           | Flask session secret.                                |
+| `JWT_SECRET_KEY`   | `dev-only-change-me`           | **Must match genos-api's JWT secret.**               |
+| `CORS_ORIGINS`     | `http://localhost:3000`        | Comma-separated allowlist, or `*`.                   |
 
 ## Running locally
 
