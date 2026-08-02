@@ -6,5 +6,11 @@ __pycache__
 .ruff_cache
 .pytest_cache
 tests
-requirements-dev.txt
+# NOT ignored: the shared dev image (genos-platform/docker/
+# python-dev.Dockerfile) installs this so `ruff` and `pytest` exist
+# inside the dev container, which is the documented workflow. The
+# production Dockerfile does `COPY . .` and so now carries this file
+# too — a ~400-byte manifest it never installs, which is a smaller
+# cost than dev tooling that vanishes on every container recreation.
+# requirements-dev.txt
 README.md
