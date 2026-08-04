@@ -26,28 +26,57 @@ def register_heartbeat_events(socketio):
             if is_online and user:
                 user["isOnline"] = True
 
-                my_teams = cached_get(
-                    access_token=access_token,
-                    url="team/getMyTeams/",
-                    queries={"user_id": connected_user_id},
-                    ttl=30,
-                )
-
-                # `cached_get` returns `{"error": ...}` on any request failure
-                # (timeout, 5xx, network) — and this is a per-heartbeat hot path,
-                # so a slow/overloaded API makes that common. Iterating that dict
-                # yields its string keys, so the old `for team in my_teams:
-                # team["teamId"]` raised `TypeError: string indices must be
-                # integers`. Guard the shape and skip the broadcast on error.
-                if not isinstance(my_teams, list):
-                    logger.error(f"getMyTeams did not return a team list: {my_teams}")
-                    return
-
-                for team in my_teams:
-                    if not isinstance(team, dict) or "teamId" not in team:
-                        continue
+                for team_id in _audience(access_token, connected_user_id):
                     send(
                         {"wsType": "userStatus", "user": user},
-                        to=team["teamId"],
+                        to=team_id,
                         callback=acknowledge,
                     )
+
+
+def _audience(access_token, connected_user_id) -> list:
+    """The team rooms this person's status belongs in.
+
+    Not "the teams they can switch into", which is what this used to ask
+    (`team/getMyTeams/`) and is a smaller set: it stops at the team
+    boundary, so anyone reached through a cross-team share was never in a
+    room the other side listens to and rendered as permanently offline to
+    the very people they are in a chat with. Django answers the wider
+    question, including the teams on the other side of a live share
+    (`user/presence/teams/`).
+
+    `user_id` travels in the query because `cached_get` deliberately
+    leaves the token out of its cache key — without it, one person's
+    audience would be served to the next caller. Django checks it against
+    the token and refuses anyone else's.
+
+    Falls back to the old question if the new one fails: presence inside
+    your own team is the part people notice, and a 5xx should not take it
+    down. `cached_get` reports failure as `{"error": ...}`, and iterating
+    that dict yields strings — hence the shape guards rather than a
+    truthiness check.
+    """
+    audience = cached_get(
+        access_token=access_token,
+        url="user/presence/teams/",
+        queries={"user_id": connected_user_id},
+        ttl=30,
+    )
+    if isinstance(audience, dict) and isinstance(audience.get("teamIds"), list):
+        return [str(team_id) for team_id in audience["teamIds"] if team_id]
+
+    logger.error(f"presence/teams did not return a team list: {audience}")
+    my_teams = cached_get(
+        access_token=access_token,
+        url="team/getMyTeams/",
+        queries={"user_id": connected_user_id},
+        ttl=30,
+    )
+    if not isinstance(my_teams, list):
+        logger.error(f"getMyTeams did not return a team list: {my_teams}")
+        return []
+    return [
+        str(team["teamId"])
+        for team in my_teams
+        if isinstance(team, dict) and team.get("teamId")
+    ]

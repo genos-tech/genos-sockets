@@ -245,19 +245,7 @@ class TestHeartbeatHandler(unittest.TestCase):
     def setUp(self):
         self.app, self.sio = _create_test_app()
 
-    @patch("socketio_events.heartbeat_handlers.cached_get")
-    @patch("socketio_events.connect_handlers.http_request_with_token")
-    def test_heartbeat_with_valid_params(self, mock_connect_http, mock_hb_http):
-        mock_connect_http.side_effect = _connect_dispatch(projects=[])
-        mock_hb_http.return_value = [{"teamId": "t1"}]
-
-        client = self.sio.test_client(
-            self.app,
-            query_string="teamId=t1&userId=u1&userName=TestUser",
-            headers={"Authorization": "Bearer valid-token"},
-        )
-        client.get_received()
-
+    def _beat(self, client):
         client.emit(
             "heartbeat",
             {
@@ -266,9 +254,70 @@ class TestHeartbeatHandler(unittest.TestCase):
             },
         )
 
+    def _connected(self):
+        client = self.sio.test_client(
+            self.app,
+            query_string="teamId=t1&userId=u1&userName=TestUser",
+            headers={"Authorization": "Bearer valid-token"},
+        )
+        client.get_received()
+        return client
+
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_heartbeat_asks_who_should_see_the_status(self, mock_connect_http, mock_hb_http):
+        """Not "my teams" — that set stops at the team boundary, leaving a
+        cross-team collaborator permanently offline to the other side."""
+        mock_connect_http.side_effect = _connect_dispatch(projects=[])
+        mock_hb_http.return_value = {"teamIds": ["t1"]}
+
+        client = self._connected()
+        self._beat(client)
+
         mock_hb_http.assert_called_once()
-        call_kwargs = mock_hb_http.call_args
-        self.assertEqual(call_kwargs[1]["url"], "team/getMyTeams/")
+        self.assertEqual(mock_hb_http.call_args[1]["url"], "user/presence/teams/")
+        # The cache key omits the token, so the caller has to scope it.
+        self.assertEqual(mock_hb_http.call_args[1]["queries"], {"user_id": "u1"})
+        client.disconnect()
+
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_the_status_reaches_the_other_teams_room(
+        self, mock_connect_http, mock_hb_http, mock_send
+    ):
+        mock_connect_http.side_effect = _connect_dispatch(projects=[])
+        mock_hb_http.return_value = {"teamIds": ["t1", "host-team"]}
+
+        client = self._connected()
+        self._beat(client)
+
+        self.assertEqual(
+            [c.kwargs["to"] for c in mock_send.call_args_list], ["t1", "host-team"]
+        )
+        client.disconnect()
+
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_it_falls_back_to_my_teams_when_the_audience_is_unavailable(
+        self, mock_connect_http, mock_hb_http, mock_send
+    ):
+        """Presence inside your own team is the part people notice; a 5xx on
+        the wider question must not take it down with it."""
+        mock_connect_http.side_effect = _connect_dispatch(projects=[])
+
+        def _dispatch(access_token=None, url=None, queries=None, ttl=None):
+            if "presence/teams" in url:
+                return {"error": "500 Server Error"}
+            return [{"teamId": "t1"}]
+
+        mock_hb_http.side_effect = _dispatch
+
+        client = self._connected()
+        self._beat(client)
+
+        self.assertEqual([c.kwargs["to"] for c in mock_send.call_args_list], ["t1"])
         client.disconnect()
 
     @patch("socketio_events.heartbeat_handlers.cached_get")
@@ -322,40 +371,28 @@ class TestHeartbeatHandler(unittest.TestCase):
     @patch("socketio_events.heartbeat_handlers.send")
     @patch("socketio_events.heartbeat_handlers.cached_get")
     @patch("socketio_events.connect_handlers.http_request_with_token")
-    def test_heartbeat_tolerates_getmyteams_error_shape(
+    def test_heartbeat_tolerates_an_error_shape_from_either_question(
         self, mock_connect_http, mock_hb_http, mock_send, mock_logger
     ):
         """`cached_get` returns `{"error": ...}` on any request failure. The old
         `for team in my_teams: team["teamId"]` iterated that dict's string keys
         and raised `TypeError: string indices must be integers`. The handler
-        must now degrade gracefully: log the bad shape and skip the broadcast.
+        must degrade gracefully: log the bad shape and skip the broadcast.
 
         Asserting the guard *logged* (not just that `send` wasn't called) is
         what makes this a real regression test — flask-socketio swallows the
         old TypeError, so `send`-not-called passed even before the fix; the
         guard log only happens on the fixed path (valid token, so the only
-        `logger.error` here is the shape guard)."""
+        `logger.error` calls here are the two shape guards: the audience,
+        then the team list it falls back to)."""
         mock_connect_http.side_effect = _connect_dispatch(projects=[])
-        mock_hb_http.return_value = {"error": "getMyTeams timed out"}
+        mock_hb_http.return_value = {"error": "presence/teams timed out"}
 
-        client = self.sio.test_client(
-            self.app,
-            query_string="teamId=t1&userId=u1&userName=TestUser",
-            headers={"Authorization": "Bearer valid-token"},
-        )
-        client.get_received()
+        client = self._connected()
+        self._beat(client)
 
-        client.emit(
-            "heartbeat",
-            {
-                "is_online": True,
-                "user": {"userId": "u1", "userName": "TestUser"},
-            },
-        )
-
-        mock_hb_http.assert_called_once()
-        # Error shape => guarded (logged) and skipped before the broadcast.
-        mock_logger.error.assert_called_once()
+        self.assertEqual(mock_hb_http.call_count, 2)
+        self.assertEqual(mock_logger.error.call_count, 2)
         mock_send.assert_not_called()
         client.disconnect()
 
