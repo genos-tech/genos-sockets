@@ -47,6 +47,9 @@ from socketio_events.approve_join_team_request_handlers import (
     register_approve_join_team_request_events,
 )
 from socketio_events.connect_handlers import register_connect_events
+from socketio_events.cross_team_notice_handlers import (
+    register_cross_team_notice_events,
+)
 from socketio_events.disconnect_handlers import register_disconnect_events
 from socketio_events.heartbeat_handlers import register_heartbeat_events
 from socketio_events.join_gm_request_handlers import register_join_gm_request_events
@@ -128,6 +131,7 @@ register_approve_note_access_request_events(socketio)
 register_members_added_notice_events(socketio)
 register_reject_request_events(socketio)
 register_ownership_claim_notice_events(socketio)
+register_cross_team_notice_events(socketio)
 
 # Unified v3 messaging handlers — registered on the `/v3` namespace so
 # they live parallel to the legacy `/` events without conflict.
