@@ -65,6 +65,13 @@ def register_channel_events(socketio, namespace):
               title?: str,
               is_private?: bool,
               member_user_ids?: [<uuid>, ...],
+              # GM-only, cross-team chat. `guest_team_ids` names connected
+              # teams to offer the channel to; each accepts once and then
+              # admits its own people. Both are forwarded untouched —
+              # authorization lives entirely in Django, so this handler
+              # needs no notion of grants.
+              is_external?: bool,
+              guest_team_ids?: [<uuid>, ...],
               correlation_id?: str,
             }
 
