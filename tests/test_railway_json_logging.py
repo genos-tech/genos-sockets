@@ -15,7 +15,9 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from utils.custom_logger import RailwayJSONFormatter, make_stream_handler
+# make_stream_handler is exercised via the `cl` module reference in
+# TestMakeStreamHandler (so its LOG_FORMAT can be toggled), not by name here.
+from utils.custom_logger import RailwayJSONFormatter
 
 
 def _record(level, msg, name="my_logger", exc_info=None):
