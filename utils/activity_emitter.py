@@ -57,6 +57,19 @@ def _comment_entity_key(comment_id):
     return f"comment:{comment_id}"
 
 
+def _comment_participant_entity_key(comment_id):
+    """Per-comment entity key for the general-comment participant fan-out
+    (owner + stakeholders notified of a comment even without an @-mention).
+
+    Distinct `comment-participant:` prefix so its deterministic PK never
+    collides with the same comment's mention rows (`comment:{id}`): a user
+    who is both @-mentioned and a stakeholder could otherwise map to the
+    same key. Different prefixes keep the two independent — the mention row
+    (more specific) and the participant row are separate concerns, and
+    Django excludes @-mentioned users from the participant set anyway."""
+    return f"comment-participant:{comment_id}"
+
+
 def _build_meta(
     *,
     chat_type,
@@ -211,4 +224,74 @@ def emit_mention_activity(
         if not recipient:
             continue
         logger.debug("activity.created → user:%s (surface=%s)", recipient, chat_type)
+        emit("activity.created", activity, to=f"user:{recipient}", namespace=V3_NAMESPACE)
+
+
+def emit_comment_activity(
+    *,
+    access_token,
+    team_id,
+    chat_type,
+    chat_id,
+    chat_name,
+    comment_id,
+    first_line_content,
+    ts_mentioned_at,
+    mentioned_user_ids,
+    task_id=None,
+    project_id=None,
+    display_id=None,
+    parent_chat_type=None,
+    parent_chat_id=None,
+    parent_thread_id=None,
+):
+    """Persist the general-comment participant fan-out and broadcast it live.
+
+    The comment twin of `emit_mention_activity`, but for the "someone
+    commented" case that has no explicit target list: the surface's owner +
+    stakeholders are notified of a NEW comment even when it @-mentions no
+    one. Recipients are resolved server-side by Django from the surface's
+    authoritative id (`POST /api/v3/activities/surface-comment/`) — Flask
+    only forwards the surface coordinates + the `mentioned_user_ids` to
+    EXCLUDE (they get the more-specific mention row from
+    `emit_mention_activity`).
+
+    Fires on comment CREATE only (new thread / added comment), never on
+    edit: a comment already announced its author's presence, and an edit
+    that adds a stakeholder shouldn't re-page everyone.
+    """
+    meta = _build_meta(
+        chat_type=chat_type,
+        chat_id=chat_id,
+        chat_name=chat_name,
+        first_line_content=first_line_content,
+        ts_mentioned_at=ts_mentioned_at,
+        task_id=task_id,
+        project_id=project_id,
+        display_id=display_id,
+        parent_chat_type=parent_chat_type,
+        parent_chat_id=parent_chat_id,
+        parent_thread_id=parent_thread_id,
+        is_comment=True,
+    )
+    payload = {
+        "surface_type": chat_type,
+        "team_id": team_id,
+        "entity_key": _comment_participant_entity_key(comment_id),
+        "mentioned_user_ids": [str(u) for u in (mentioned_user_ids or []) if u],
+        "meta": meta,
+    }
+
+    try:
+        resp = django_call(access_token, post, "api/v3/activities/surface-comment/", payload)
+    except Exception as exc:  # BackendError / network — never crash the handler
+        logger.warning("emit_comment_activity: v3 surface-comment persist failed: %s", exc)
+        return
+
+    activities = (resp or {}).get("activities", []) if isinstance(resp, dict) else []
+    for activity in activities:
+        recipient = activity.get("recipientUserId")
+        if not recipient:
+            continue
+        logger.debug("activity.created (comment) → user:%s (surface=%s)", recipient, chat_type)
         emit("activity.created", activity, to=f"user:{recipient}", namespace=V3_NAMESPACE)
