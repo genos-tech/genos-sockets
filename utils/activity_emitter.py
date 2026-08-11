@@ -44,6 +44,19 @@ def _surface_entity_key(chat_type, chat_id, task_id):
     return f"note:{note_type}:{int(chat_id)}"
 
 
+def _comment_entity_key(comment_id):
+    """Per-comment entity key for @mentions left inside an inline comment.
+
+    A comment mention rides the SAME `surface_type` as the body it hangs
+    off (so it routes / deep-links to that task or note identically), but
+    its rows must be keyed on the comment — not the body — so each
+    comment's mentions dedupe independently and editing one comment can't
+    delete another comment's (or the body's) mention rows. Distinct
+    `comment:` prefix guarantees no collision with `task:` / `note:` body
+    keys under the shared `surface_activity_id` uuid5."""
+    return f"comment:{comment_id}"
+
+
 def _build_meta(
     *,
     chat_type,
@@ -57,15 +70,29 @@ def _build_meta(
     parent_chat_type=None,
     parent_chat_id=None,
     parent_thread_id=None,
+    is_comment=False,
 ):
     """Routing/render fields the FE activity adapter reads off `meta`
     (it has no backing Message for these surfaces)."""
     meta = {"firstLineContent": first_line_content, "tsSent": ts_mentioned_at}
+    # Marks a mention that was left inside an inline comment (vs the body).
+    # Rides the host surface_type so FE routing/deep-linking is identical;
+    # this flag only distinguishes the web-push wording ("in a comment").
+    if is_comment:
+        meta["isComment"] = True
     if chat_type == 5:  # task body
         if task_id is not None:
             meta["taskId"] = int(task_id)
-        meta["projectId"] = int(project_id) if project_id is not None else int(chat_id)
-        meta["projectName"] = chat_name
+        # `project_id` may be absent for a comment on the task body (that
+        # editor only knows the task id); Django backfills it + the display
+        # id from the task FK. `chat_id` mirrors project id on the body
+        # path, so fall back to it only when it's a real project id.
+        if project_id is not None:
+            meta["projectId"] = int(project_id)
+        elif not is_comment and chat_id is not None:
+            meta["projectId"] = int(chat_id)
+        if chat_name:
+            meta["projectName"] = chat_name
         if display_id:
             meta["displayId"] = display_id
     else:  # 6/7/8 notes — chat_id IS the note id
@@ -120,6 +147,12 @@ def emit_mention_activity(
     parent_chat_type=None,
     parent_chat_id=None,
     parent_thread_id=None,
+    # Optional — set when the mention was left inside an inline COMMENT
+    # rather than the body. The activity still rides the host `chat_type`
+    # (5/6/7/8) so it routes identically, but its rows are keyed on the
+    # comment (via `comment_id`) so each comment dedupes independently, and
+    # `is_comment` tags the row for the "in a comment" push wording.
+    comment_id=None,
 ):
     """Persist surface @mention activities to v3 and broadcast them live.
 
@@ -134,6 +167,7 @@ def emit_mention_activity(
     if not newly and not removed:
         return
 
+    is_comment = comment_id is not None
     meta = _build_meta(
         chat_type=chat_type,
         chat_id=chat_id,
@@ -146,11 +180,17 @@ def emit_mention_activity(
         parent_chat_type=parent_chat_type,
         parent_chat_id=parent_chat_id,
         parent_thread_id=parent_thread_id,
+        is_comment=is_comment,
+    )
+    entity_key = (
+        _comment_entity_key(comment_id)
+        if is_comment
+        else _surface_entity_key(chat_type, chat_id, task_id)
     )
     payload = {
         "surface_type": chat_type,
         "team_id": team_id,
-        "entity_key": _surface_entity_key(chat_type, chat_id, task_id),
+        "entity_key": entity_key,
         "newly_mentioned_user_ids": newly,
         "removed_user_ids": removed,
         "meta": meta,

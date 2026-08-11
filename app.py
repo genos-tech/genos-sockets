@@ -48,6 +48,7 @@ from socketio_events.approve_join_project_request_handlers import (
 from socketio_events.approve_join_team_request_handlers import (
     register_approve_join_team_request_events,
 )
+from socketio_events.comment_mention_handlers import register_comment_mention_events
 from socketio_events.connect_handlers import register_connect_events
 from socketio_events.cross_team_notice_handlers import (
     register_cross_team_notice_events,
@@ -128,6 +129,7 @@ register_join_gm_request_events(socketio)
 register_approve_join_gm_request_events(socketio)
 register_task_body_mention_events(socketio)
 register_note_mention_events(socketio)
+register_comment_mention_events(socketio)
 register_note_access_request_events(socketio)
 register_approve_note_access_request_events(socketio)
 register_members_added_notice_events(socketio)
