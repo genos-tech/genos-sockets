@@ -21,7 +21,6 @@ except ImportError:
     _ASYNC_MODE = "threading"
 
 import logging
-import sys
 
 from flask import Flask, session
 from flask_cors import CORS
@@ -29,12 +28,15 @@ from flask_jwt_extended import JWTManager
 from flask_socketio import SocketIO
 
 from config.config import Config
-from utils.custom_logger import CustomLogger
+from utils.custom_logger import CustomLogger, make_stream_handler
 
-# Redirect framework loggers to stdout so Railway doesn't classify them as errors
+# Redirect framework loggers to stdout so Railway doesn't classify them as
+# errors (stderr -> level.error). make_stream_handler applies the same
+# LOG_FORMAT-selected formatter as the app logger, so under LOG_FORMAT=json
+# these lines are emitted as JSON with their real level + logger name too.
 for _lib in ("werkzeug", "engineio", "socketio"):
     _lib_logger = logging.getLogger(_lib)
-    _lib_logger.handlers = [logging.StreamHandler(sys.stdout)]
+    _lib_logger.handlers = [make_stream_handler()]
     _lib_logger.propagate = False
 
 from socketio_events.approve_join_gm_request_handlers import (
