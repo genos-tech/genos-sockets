@@ -28,4 +28,11 @@ class Config:
     # no handler calls jwt_required/decode_token; kept for parity with
     # the env contract until that extension is removed outright.
     JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or secrets.token_urlsafe(32)
-    CORS_ORIGINS = _parse_cors_origins(os.environ.get("CORS_ORIGINS"))
+    # Kept next to the parsed list purely for the boot diagnostic in app.py:
+    # the raw string is what shows stray quotes/whitespace/trailing slashes
+    # (invisible once split), and it is the only way to tell "CORS_ORIGINS
+    # unset -> localhost fallback" (a production outage) apart from an explicit
+    # localhost value (correct in dev). Read once at import, like everything
+    # else here — a change needs a process restart to take effect.
+    CORS_ORIGINS_RAW = os.environ.get("CORS_ORIGINS")
+    CORS_ORIGINS = _parse_cors_origins(CORS_ORIGINS_RAW)

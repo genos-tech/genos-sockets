@@ -28,6 +28,7 @@ from flask_jwt_extended import JWTManager
 from flask_socketio import SocketIO
 
 from config.config import Config
+from utils.cors_boot_log import describe_cors_allow_list
 from utils.custom_logger import CustomLogger, make_stream_handler
 
 # Redirect framework loggers to stdout so Railway doesn't classify them as
@@ -95,6 +96,21 @@ CORS(
     resources={r"/*": {"origins": Config.CORS_ORIGINS}},
     supports_credentials=True,
 )
+
+# One line per boot naming the allow-list the two calls above were actually
+# given. Without it a wrong/narrow list is near-invisible: engineio's origin
+# guard answers a header-less 400 before any Access-Control-* header is
+# attached, which a browser can only report as a missing
+# Access-Control-Allow-Origin — byte-shape identical to the service being
+# unreachable — and engineio's own rejection log is ERROR only for the first
+# refused origin per process, INFO for every one after it. Module level, not in
+# __main__: railway.toml runs `python app.py` so both would fire in production,
+# but module level is also exercised by CI's `python -c "import app"` smoke and
+# by any future WSGI import. Level is WARNING for the shapes that are outages
+# (unset -> localhost-only, wildcard, empty list, pattern entries, entries
+# engineio cannot match) so they survive LOG_LEVEL=WARNING; see
+# utils/cors_boot_log.py.
+logger.log(*describe_cors_allow_list(Config.CORS_ORIGINS_RAW, Config.CORS_ORIGINS))
 
 
 @app.before_request
