@@ -13,6 +13,19 @@ from utils.mention_handler import new_task_comment_mentions, update_task_comment
 logger = CustomLogger.setup_logger()
 
 
+def _refused(response, method_type, task_id) -> bool:
+    """Whether Django turned the write down, so there is nothing to announce.
+
+    `http_request_with_token` swallows the HTTP error and hands back
+    `{"error": ...}`. The POST and PUT branches used to index into that
+    and raise; the DELETE branch already checked. All three check now.
+    """
+    if isinstance(response, dict) and "error" not in response:
+        return False
+    logger.warning(f"task_comment {method_type} refused: task={task_id} response={response}")
+    return True
+
+
 def register_task_comment_events(socketio):
     @socketio.on("task_comment")
     def handle_task_comment(data):
@@ -25,11 +38,6 @@ def register_task_comment_events(socketio):
 
         method_type = data["method_type"]
         task_id = -1
-        # `.get` rather than `[...]`: the DELETE emit comes from the comment
-        # bubble, which knows neither of these (they're editor-scoped), and
-        # both are only echoed back on the broadcast.
-        project_name = data.get("project_name")
-        is_private = data.get("is_private", False)
         mentioned_user_ids = []
 
         if method_type == methodType.POST.value:
@@ -45,6 +53,8 @@ def register_task_comment_events(socketio):
                     "comment_body": data["comment_body"],
                 },
             )
+            if _refused(response, method_type, task_id):
+                return
 
             mentioned_user_ids = new_task_comment_mentions(
                 access_token=access_token,
@@ -60,7 +70,7 @@ def register_task_comment_events(socketio):
             response_data = {
                 "wsType": "task",
                 "isReactionUpdated": False,
-                "projectId": data["project_id"],
+                "projectId": response.get("projectId"),
                 "taskId": task_id,
                 "commentId": response["comment_id"],
                 "commentBody": response["comment_body"],
@@ -68,7 +78,7 @@ def register_task_comment_events(socketio):
                 "tsUpdated": response["ts_updated_at"],
                 "senderId": response["sender"],
                 "isEdited": False,
-                "isPrivate": is_private,
+                "isPrivate": bool(response.get("isPrivate")),
             }
 
         elif method_type == methodType.PUT.value:
@@ -84,6 +94,8 @@ def register_task_comment_events(socketio):
                     "comment_body": data["comment_body"],
                 },
             )
+            if _refused(response, method_type, task_id):
+                return
 
             deleted_user_ids, mentioned_user_ids = update_task_comment_mentions(
                 access_token=access_token,
@@ -98,7 +110,7 @@ def register_task_comment_events(socketio):
 
             response_data = {
                 "wsType": "task",
-                "projectId": data["project_id"],
+                "projectId": response.get("projectId"),
                 "taskId": task_id,
                 "commentId": response["comment_id"],
                 "commentBody": response["comment_body"],
@@ -106,7 +118,7 @@ def register_task_comment_events(socketio):
                 "tsUpdated": response["ts_updated_at"],
                 "senderId": response["sender"],
                 "isEdited": True,
-                "isPrivate": is_private,
+                "isPrivate": bool(response.get("isPrivate")),
             }
 
         elif method_type == methodType.DELETE.value:
@@ -122,22 +134,15 @@ def register_task_comment_events(socketio):
                 queries={"task_id": task_id, "comment_id": comment_id},
             )
 
-            # Unlike the POST/PUT branches — which index into `response`
-            # and would raise on a failure — a delete that Django refused
-            # (404, network drop) must not be broadcast: peers would drop
-            # a comment that still exists, and only a reload would bring
-            # it back. `http_request_with_token` swallows the exception
-            # and returns `{"error": ...}`, so check before trusting it.
-            if not isinstance(response, dict) or "error" in response:
-                logger.warning(
-                    f"task_comment DELETE failed: task={task_id} "
-                    f"comment={comment_id} response={response}"
-                )
+            # A delete that Django refused (404, network drop) must not be
+            # broadcast: peers would drop a comment that still exists, and
+            # only a reload would bring it back.
+            if _refused(response, method_type, task_id):
                 return
 
             response_data = {
                 "wsType": "task",
-                "projectId": data["project_id"],
+                "projectId": response.get("projectId"),
                 "taskId": task_id,
                 "commentId": comment_id,
                 # Authoritative live count from Django. The FE bumps the PM
@@ -146,17 +151,26 @@ def register_task_comment_events(socketio):
                 "taskCommentCount": response.get("taskCommentCount"),
                 "isDeleted": True,
                 "isEdited": False,
-                "isPrivate": is_private,
+                "isPrivate": bool(response.get("isPrivate")),
             }
 
         else:
             logger.warning(f"task_comment: unsupported method_type `{method_type}`")
             return
 
-        send_to = f"prj-{data['project_id']}"
-        logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
-        # Broadcast the comment itself to the project room (unchanged).
-        send(response_data, to=send_to, callback=acknowledge)
+        # The room is the one Django says the task is in, never the
+        # `project_id` the client sent: that named any project the sender
+        # belonged to, so a comment written on a task in one project could
+        # be announced, marked unread and counted in another. A response
+        # without one (an API that predates MIP-715) skips the room rather
+        # than guessing, and the mention fan-out below still runs.
+        project_id = response.get("projectId")
+        if project_id:
+            send_to = f"prj-{project_id}"
+            logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
+            send(response_data, to=send_to, callback=acknowledge)
+        else:
+            logger.warning(f"task_comment: no projectId for task={task_id}; not broadcast")
 
         # v3 mention activities for this comment were created server-side
         # by the comment POST above (the Django view mirrors the comment

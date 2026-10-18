@@ -2,14 +2,34 @@ import sys
 
 sys.path.append("..")
 
+from cachetools import TTLCache
 from flask import request
 from flask_socketio import send
 
-from django_request_handlers.main_handler import cached_get
+from django_request_handlers.main_handler import cached_get, drop_cached
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 
 logger = CustomLogger.setup_logger()
+
+AUDIENCE_URL = "user/presence/teams/"
+
+# Who has had their card refetched in the last 30 seconds (the card's own
+# cache window). A beat whose avatar never matches the server's (a blank
+# localStorage, a made-up URL) would otherwise skip the cache on every
+# beat, and a client can beat as often as it likes.
+_refreshed = TTLCache(maxsize=10_000, ttl=30)
+
+# What a beat may still say about its sender: the presence state only the
+# sender's own browser knows, and nothing else. Each with the type the
+# client sends, so a beat can't plant an object or a 10 MB string in every
+# roster it reaches. `customStatus` is capped where the API caps it.
+_PRESENCE_STRINGS = {
+    "isOfflineForced": 8,
+    "customStatus": 50,
+    "customStatusExpiry": 40,
+    "tsLastSeen": 40,
+}
 
 
 def register_heartbeat_events(socketio):
@@ -20,21 +40,109 @@ def register_heartbeat_events(socketio):
 
         if access_token in ["", None]:
             logger.error(f"Something wrong in access_token: {access_token}")
-        else:
-            is_online = bool(data["is_online"])
-            user = data["user"]
-            if is_online and user:
-                user["isOnline"] = True
+            return
+        if not isinstance(data, dict) or not data.get("is_online"):
+            return
+        beat = data.get("user")
+        if not isinstance(beat, dict) or not beat:
+            return
 
-                for team_id in _audience(access_token, connected_user_id):
-                    send(
-                        {"wsType": "userStatus", "user": user},
-                        to=team_id,
-                        callback=acknowledge,
-                    )
+        team_ids, card = _audience(access_token, connected_user_id, beat)
+        user = {**card, **_presence_state(beat), "isOnline": True}
+
+        for team_id in team_ids:
+            send(
+                # `teamId` is the room's own, so a sender nobody has seen
+                # yet is filed under the team that heard them. A known
+                # sender keeps the team their roster row says (the client
+                # pins it, see genos-frontend `withStoredIdentity`).
+                {"wsType": "userStatus", "user": {**user, "teamId": team_id}},
+                to=team_id,
+                callback=acknowledge,
+            )
 
 
-def _audience(access_token, connected_user_id) -> list:
+def _presence_state(beat) -> dict:
+    """The part of a beat the sender is the authority on.
+
+    The socket layer used to rebroadcast the beat's whole `user` object:
+    the sender's `myself`, phone number and email included, into rooms on
+    the far side of cross-team shares, and with a `userId` / `userName` /
+    avatar of the sender's choosing, so a member could overwrite a
+    colleague's row in everyone's roster. Who the sender is now comes from
+    Django (`presence_profile`); only these fields come from the beat.
+
+    They stay beat-sourced because the server is behind on them, not
+    ahead: the edit sites fire an immediate beat and only then PUT the
+    change, and the card is cached here for 30 seconds besides. Taking
+    them from the card would show the old status to everyone until both
+    caught up. They are the sender's own state and reach nobody's row
+    but theirs (the card's `userId` wins), so that is all a beat can do.
+    """
+    state = {}
+    for key, limit in _PRESENCE_STRINGS.items():
+        value = beat.get(key)
+        if isinstance(value, str):
+            state[key] = value[:limit]
+    if beat.get("customStatusExpiry") is None and "customStatusExpiry" in beat:
+        state["customStatusExpiry"] = None
+    if isinstance(beat.get("isNotificationsPaused"), bool):
+        state["isNotificationsPaused"] = beat["isNotificationsPaused"]
+    return state
+
+
+def _audience(access_token, connected_user_id, beat=None) -> tuple:
+    """The team rooms a heartbeat goes to, and the card it is sent with.
+
+    Both come from one Django answer (`user/presence/teams/`): the rooms
+    as described below, and `profile`, who the sender is as the server
+    knows them. Without a card (the fallback below, or an API that
+    predates MIP-715) the card is just the `userId` connect verified, so
+    the beat still says "online" and nothing about who they are; the
+    client lays it over the row it already has.
+
+    The card is cached for 30 seconds, and an avatar upload lands inside
+    that window. When the beat's avatar differs from the cached card's,
+    the card is fetched once more without the cache, so a fresh upload
+    is not answered with the old picture (which the sender's own other
+    tabs would then adopt, see genos-frontend `useReconcileMyselfAvatar`).
+    At most once per window per person, and the beat's avatar is only
+    ever the trigger, never the value.
+    """
+    audience = _presence_audience(access_token, connected_user_id)
+    if (
+        isinstance(audience, dict)
+        and isinstance(audience.get("profile"), dict)
+        and isinstance(beat, dict)
+        and beat.get("avatarImgPath") != audience["profile"].get("avatarImgPath")
+        and str(connected_user_id) not in _refreshed
+    ):
+        _refreshed[str(connected_user_id)] = True
+        audience = _presence_audience(access_token, connected_user_id, fresh=True)
+
+    bare = {"userId": str(connected_user_id)}
+    if isinstance(audience, dict) and isinstance(audience.get("teamIds"), list):
+        card = audience.get("profile")
+        if not isinstance(card, dict) or str(card.get("userId")) != str(connected_user_id):
+            card = bare
+        return [str(team_id) for team_id in audience["teamIds"] if team_id], card
+
+    return _fallback_team_ids(access_token, connected_user_id), bare
+
+
+def _presence_audience(access_token, connected_user_id, fresh=False):
+    queries = {"user_id": connected_user_id}
+    if fresh:
+        drop_cached(AUDIENCE_URL, queries, ttl=30)
+    return cached_get(
+        access_token=access_token,
+        url=AUDIENCE_URL,
+        queries=queries,
+        ttl=30,
+    )
+
+
+def _fallback_team_ids(access_token, connected_user_id) -> list:
     """The team rooms this person's status belongs in.
 
     Not "the teams they can switch into", which is what this used to ask
@@ -56,16 +164,7 @@ def _audience(access_token, connected_user_id) -> list:
     that dict yields strings — hence the shape guards rather than a
     truthiness check.
     """
-    audience = cached_get(
-        access_token=access_token,
-        url="user/presence/teams/",
-        queries={"user_id": connected_user_id},
-        ttl=30,
-    )
-    if isinstance(audience, dict) and isinstance(audience.get("teamIds"), list):
-        return [str(team_id) for team_id in audience["teamIds"] if team_id]
-
-    logger.error(f"presence/teams did not return a team list: {audience}")
+    logger.error("presence/teams did not return a team list")
     my_teams = cached_get(
         access_token=access_token,
         url="team/getMyTeams/",

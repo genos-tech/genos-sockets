@@ -20,6 +20,7 @@ from django_request_handlers.main_handler import (
     _cache_30s,
     _cache_60s,
     cached_get,
+    drop_cached,
     invalidate_cache,
 )
 
@@ -284,6 +285,36 @@ class TestInvalidateCache(CacheTestBase):
 
         self.assertEqual(len(_cache_60s), 1)
         self.assertEqual(len(_cache_30s), 1)
+
+
+class TestDropCached(CacheTestBase):
+    """One person's entry, not every entry for the url (MIP-715's avatar refresh)."""
+
+    @patch(HANDLER)
+    def test_only_the_named_entry_is_asked_again(self, mock_http):
+        mock_http.side_effect = [{"v": "mine"}, {"v": "theirs"}, {"v": "mine, fresh"}]
+        cached_get(access_token="a", url="user/presence/teams/", queries={"user_id": "u1"}, ttl=30)
+        cached_get(access_token="b", url="user/presence/teams/", queries={"user_id": "u2"}, ttl=30)
+
+        drop_cached("user/presence/teams/", {"user_id": "u1"}, ttl=30)
+
+        self.assertEqual(
+            cached_get(
+                access_token="a", url="user/presence/teams/", queries={"user_id": "u1"}, ttl=30
+            ),
+            {"v": "mine, fresh"},
+        )
+        self.assertEqual(
+            cached_get(
+                access_token="b", url="user/presence/teams/", queries={"user_id": "u2"}, ttl=30
+            ),
+            {"v": "theirs"},
+        )
+        self.assertEqual(mock_http.call_count, 3)
+
+    def test_dropping_an_entry_that_is_not_there_is_fine(self):
+        drop_cached("user/presence/teams/", {"user_id": "nobody"}, ttl=30)
+        self.assertEqual(len(_cache_30s), 0)
 
 
 if __name__ == "__main__":

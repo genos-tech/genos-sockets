@@ -149,7 +149,7 @@ def cached_get(
         queries = {}
 
     cache = _cache_30s if ttl <= 30 else _cache_60s
-    key = (url, tuple(sorted((k, str(v)) for k, v in queries.items())))
+    key = _cache_key(url, queries)
 
     with _cache_lock:
         cached = cache.get(key)
@@ -170,6 +170,22 @@ def cached_get(
         cache[key] = result
 
     return result
+
+
+def _cache_key(url: str, queries: dict) -> tuple:
+    return (url, tuple(sorted((k, str(v)) for k, v in queries.items())))
+
+
+def drop_cached(url: str, queries: dict = None, ttl: int = 60):
+    """Forget one `cached_get` answer, so the next call asks Django again.
+
+    Same `url` / `queries` / `ttl` as the `cached_get` it pairs with.
+    Unlike `invalidate_cache(url)`, it leaves everyone else's entries for
+    that url alone.
+    """
+    cache = _cache_30s if ttl <= 30 else _cache_60s
+    with _cache_lock:
+        cache.pop(_cache_key(url, queries or {}), None)
 
 
 def invalidate_cache(url: str = None):

@@ -397,5 +397,244 @@ class TestHeartbeatHandler(unittest.TestCase):
         client.disconnect()
 
 
+CARD = {
+    "userId": "u1",
+    "userName": "Real Name",
+    "avatarImgPath": "real.jpg",
+    "role": "Engineer",
+    "baseCountry": "JP",
+    "currentLocation": "",
+    "aboutMe": "",
+    "tsJoined": "2026-01-01",
+}
+
+
+class TestHeartbeatAnnouncesTheServersCard(unittest.TestCase):
+    """Who a beat says it is comes from Django, not from the beat (MIP-715).
+
+    The beat used to be relayed whole: a `userId` / `userName` / avatar of
+    the sender's choosing, and their `myself` with its phone number and
+    email, into rooms across cross-team shares.
+    """
+
+    def setUp(self):
+        from socketio_events.heartbeat_handlers import _refreshed
+
+        _refreshed.clear()
+        self.addCleanup(_refreshed.clear)
+        self.app, self.sio = _create_test_app()
+
+    def _sent_users(self, beat_user, audience, mock_connect_http, mock_hb_http, mock_send):
+        mock_connect_http.side_effect = _connect_dispatch(projects=[])
+        mock_hb_http.side_effect = audience
+        client = self.sio.test_client(
+            self.app,
+            query_string="teamId=t1&userId=u1&userName=TestUser",
+            headers={"Authorization": "Bearer valid-token"},
+        )
+        client.get_received()
+        client.emit("heartbeat", {"is_online": True, "user": beat_user})
+        client.disconnect()
+        return [(c.kwargs["to"], c.args[0]["user"]) for c in mock_send.call_args_list]
+
+    def _with_card(self, card=CARD, team_ids=("t1", "host-team")):
+        return lambda **kw: {"teamIds": list(team_ids), "profile": dict(card)}
+
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_the_card_replaces_who_the_beat_claims_to_be(self, *mocks):
+        sent = self._sent_users(
+            {
+                "userId": "victim",
+                "userName": "Somebody Else",
+                "avatarImgPath": "real.jpg",
+                "phoneNumber": "+81-90-0000-0000",
+                "userEmail": "me@example.test",
+                "currentLocation": "Asia/Tokyo",
+                "teamId": "not-a-room",
+            },
+            self._with_card(),
+            *mocks,
+        )
+        self.assertEqual([to for to, _ in sent], ["t1", "host-team"])
+        for to, user in sent:
+            self.assertEqual(user["userId"], "u1")
+            self.assertEqual(user["userName"], "Real Name")
+            self.assertEqual(user["currentLocation"], "")
+            self.assertEqual(user["teamId"], to)
+            self.assertNotIn("phoneNumber", user)
+            self.assertNotIn("userEmail", user)
+            self.assertIs(user["isOnline"], True)
+
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_presence_state_still_comes_from_the_beat(self, *mocks):
+        """The edit sites beat before their PUT lands, so the server is behind."""
+        sent = self._sent_users(
+            {
+                "avatarImgPath": "real.jpg",
+                "isOfflineForced": "true",
+                "customStatus": "in a meeting",
+                "customStatusExpiry": None,
+                "isNotificationsPaused": True,
+                "tsLastSeen": "2026-10-19 10:00:00",
+            },
+            self._with_card(),
+            *mocks,
+        )
+        user = sent[0][1]
+        self.assertEqual(user["isOfflineForced"], "true")
+        self.assertEqual(user["customStatus"], "in a meeting")
+        self.assertIsNone(user["customStatusExpiry"])
+        self.assertIs(user["isNotificationsPaused"], True)
+        self.assertEqual(user["tsLastSeen"], "2026-10-19 10:00:00")
+
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_presence_state_is_typed_and_capped(self, *mocks):
+        sent = self._sent_users(
+            {
+                "avatarImgPath": "real.jpg",
+                "customStatus": "x" * 5000,
+                "isOfflineForced": {"nested": "object"},
+                "isNotificationsPaused": "yes",
+                "aboutMe": "planted",
+            },
+            self._with_card(),
+            *mocks,
+        )
+        user = sent[0][1]
+        self.assertEqual(len(user["customStatus"]), 50)
+        self.assertNotIn("isOfflineForced", user)
+        self.assertNotIn("isNotificationsPaused", user)
+        self.assertEqual(user["aboutMe"], "")
+
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_a_card_for_someone_else_is_not_used(self, *mocks):
+        sent = self._sent_users(
+            {"userName": "TestUser"},
+            self._with_card(card={**CARD, "userId": "u9"}),
+            *mocks,
+        )
+        self.assertEqual(sent[0][1]["userId"], "u1")
+        self.assertNotIn("userName", sent[0][1])
+
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_without_a_card_only_the_verified_id_is_announced(self, *mocks):
+        """The getMyTeams fallback has no card. Relaying the beat there would
+        undo all of this; staying quiet would drop own-team presence."""
+
+        def _dispatch(access_token=None, url=None, queries=None, ttl=None):
+            if "presence/teams" in url:
+                return {"error": "500 Server Error"}
+            return [{"teamId": "t1"}]
+
+        sent = self._sent_users(
+            {
+                "userId": "victim",
+                "userName": "Somebody",
+                "userEmail": "me@example.test",
+                "customStatus": "lunch",
+            },
+            _dispatch,
+            *mocks,
+        )
+        self.assertEqual(
+            sent,
+            [("t1", {"userId": "u1", "customStatus": "lunch", "isOnline": True, "teamId": "t1"})],
+        )
+
+    @patch("socketio_events.heartbeat_handlers.drop_cached")
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_a_new_avatar_refetches_the_card_once(
+        self, mock_connect_http, mock_hb_http, mock_send, mock_drop
+    ):
+        """A cached card would answer a fresh upload with the old picture."""
+        answers = iter(
+            [
+                {"teamIds": ["t1"], "profile": dict(CARD)},
+                {"teamIds": ["t1"], "profile": {**CARD, "avatarImgPath": "new.jpg"}},
+            ]
+        )
+        sent = self._sent_users(
+            {"avatarImgPath": "new.jpg"},
+            lambda **kw: next(answers),
+            mock_connect_http,
+            mock_hb_http,
+            mock_send,
+        )
+        mock_drop.assert_called_once_with("user/presence/teams/", {"user_id": "u1"}, ttl=30)
+        self.assertEqual(mock_hb_http.call_count, 2)
+        self.assertEqual(sent[0][1]["avatarImgPath"], "new.jpg")
+
+    @patch("socketio_events.heartbeat_handlers.drop_cached")
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_the_beats_avatar_is_never_the_value(
+        self, mock_connect_http, mock_hb_http, mock_send, mock_drop
+    ):
+        """Any https URL rendered in every teammate's browser would be a beacon."""
+        sent = self._sent_users(
+            {"avatarImgPath": "https://tracker.example/pixel.gif"},
+            self._with_card(team_ids=("t1",)),
+            mock_connect_http,
+            mock_hb_http,
+            mock_send,
+        )
+        self.assertEqual(mock_hb_http.call_count, 2)
+        self.assertEqual(sent[0][1]["avatarImgPath"], "real.jpg")
+
+    @patch("socketio_events.heartbeat_handlers.drop_cached")
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_a_matching_avatar_is_served_from_the_cache(
+        self, mock_connect_http, mock_hb_http, mock_send, mock_drop
+    ):
+        self._sent_users(
+            {"avatarImgPath": "real.jpg"},
+            self._with_card(),
+            mock_connect_http,
+            mock_hb_http,
+            mock_send,
+        )
+        mock_drop.assert_not_called()
+        self.assertEqual(mock_hb_http.call_count, 1)
+
+    @patch("socketio_events.heartbeat_handlers.drop_cached")
+    @patch("socketio_events.heartbeat_handlers.send")
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_an_avatar_that_never_matches_refetches_once_per_window(
+        self, mock_connect_http, mock_hb_http, mock_send, mock_drop
+    ):
+        """Otherwise every beat skips the cache, as often as a client cares to beat."""
+        mock_connect_http.side_effect = _connect_dispatch(projects=[])
+        mock_hb_http.side_effect = self._with_card(team_ids=("t1",))
+        client = self.sio.test_client(
+            self.app,
+            query_string="teamId=t1&userId=u1&userName=TestUser",
+            headers={"Authorization": "Bearer valid-token"},
+        )
+        client.get_received()
+        for _ in range(5):
+            client.emit("heartbeat", {"is_online": True, "user": {"avatarImgPath": "nope.jpg"}})
+        client.disconnect()
+
+        mock_drop.assert_called_once()
+        self.assertEqual(mock_hb_http.call_count, 6)
+        self.assertEqual(mock_send.call_count, 5)
+
+
 if __name__ == "__main__":
     unittest.main()

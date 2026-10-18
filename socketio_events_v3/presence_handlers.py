@@ -14,6 +14,12 @@ another tick.
     `typing` so every member's bubble shows "X is typing…".
     No ack. No persistence.
 
+    Only into a room this socket is in. Both events name their room from
+    something the client chose (the payload's channel, the connect URL's
+    team), and every room here is joined only after Django says yes, so
+    "already in it" is the membership check — without it anyone could
+    announce themselves into any channel or team by naming it.
+
     The frontend clears the indicator after TYPING_TIMEOUT_MS (5s);
     if the user keeps typing, the next emit refreshes the timeout.
 
@@ -31,7 +37,7 @@ another tick.
 from datetime import datetime, timezone
 
 from flask import request
-from flask_socketio import emit
+from flask_socketio import emit, rooms
 
 from socketio_events_v3._helpers import (
     logger,
@@ -59,6 +65,9 @@ def register_presence_events(socketio, namespace):
             # surfacing a validation error to the client gives nothing
             # actionable (the composer already debounced this emit).
             return
+        room = room_for_channel(channel_kind, channel_id)
+        if room not in rooms(namespace=namespace):
+            return
         emit(
             "typing",
             {
@@ -66,7 +75,7 @@ def register_presence_events(socketio, namespace):
                 "channelKind": channel_kind,
                 "userId": user_id,
             },
-            to=room_for_channel(channel_kind, channel_id),
+            to=room,
             namespace=namespace,
             include_self=False,
         )
@@ -76,14 +85,18 @@ def register_presence_events(socketio, namespace):
         """Broadcast `presence.changed` to the user's team room.
 
         The team_id is read from connect-time query args, NOT the
-        payload — a malicious client can't spoof another team's
-        presence by sending a different team_id with each ping.
+        payload. Those are the client's too, though, and connect joins
+        the team room only for a team the user is in, so the ping is
+        sent only when that join happened.
         """
         user_id = request.args.get("userId")
         team_id = request.args.get("teamId")
         if not user_id or not team_id:
             # Anonymous / pre-auth ping; can't broadcast presence
             # without a target room, so drop silently.
+            return
+        room = room_for_team(team_id)
+        if room not in rooms(namespace=namespace):
             return
         emit(
             "presence.changed",
@@ -92,7 +105,7 @@ def register_presence_events(socketio, namespace):
                 "status": "online",
                 "ts": datetime.now(timezone.utc).isoformat(),
             },
-            to=room_for_team(team_id),
+            to=room,
             namespace=namespace,
             include_self=False,
         )
