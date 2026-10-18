@@ -76,18 +76,25 @@ class TestDescribeCorsAllowList(unittest.TestCase):
         self.assertEqual(level, logging.WARNING)
         self.assertIn("WIDE OPEN", msg)
 
-    def test_whitespace_only_value_parses_to_empty_list_and_warns(self):
-        # Not the same as unset: "  " and "," survive `if not raw` but split to
-        # [], and [] is engineio's "CORS handling completely disabled" value —
-        # verified against the pinned 4.13.3, /socket.io/ then answers 200 to
-        # any origin. The one shape that fails OPEN, so it must be loud.
+    def test_whitespace_only_value_fails_closed_like_unset(self):
+        # "  " and "," survive `if not raw` and used to split to [], which is
+        # engineio's "CORS handling completely disabled" value — verified
+        # against the pinned 4.13.3, /socket.io/ then answered 200 to any
+        # origin. The parser now gives them the unset fallback (MIP-719), so
+        # they fail closed, and the warning still quotes the bad value.
         for raw in ("  ", ",", " , "):
             with self.subTest(raw=raw):
-                self.assertEqual(_parse_cors_origins(raw), [])
+                self.assertEqual(_parse_cors_origins(raw), ["http://localhost:3000"])
                 level, msg = _describe(raw)
                 self.assertEqual(level, logging.WARNING)
-                self.assertIn("EMPTY allow-list", msg)
-                self.assertIn(f"CORS_ORIGINS={raw!r}", msg)
+                self.assertIn(f"CORS_ORIGINS is blank ({raw!r})", msg)
+
+    def test_an_empty_list_is_still_reported_as_wide_open(self):
+        # The parser can no longer produce [], but the diagnostic must not
+        # go quiet if some future caller hands it one.
+        level, msg = describe_cors_allow_list("x", [])
+        self.assertEqual(level, logging.WARNING)
+        self.assertIn("EMPTY allow-list", msg)
 
     def test_unmatchable_entries_warn_and_are_quoted(self):
         # Measured against the pinned flask-cors 6.0.5 / engineio 4.13.3:

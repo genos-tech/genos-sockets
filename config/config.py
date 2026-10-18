@@ -10,7 +10,11 @@ def _parse_cors_origins(raw):
         return ["http://localhost:3000"]
     if raw.strip() == "*":
         return "*"
-    return [o.strip() for o in raw.split(",") if o.strip()]
+    # A whitespace- or comma-only value used to come out as [], which
+    # python-engineio reads as "CORS handling disabled": /socket.io/ then
+    # accepted ANY origin. Treat it as unset instead (MIP-719), so it fails
+    # closed — every real origin is refused, and the boot log says why.
+    return [o.strip() for o in raw.split(",") if o.strip()] or ["http://localhost:3000"]
 
 
 class Config:

@@ -169,5 +169,9 @@ if __name__ == "__main__":
         debug=debug,
         port=port,
         host="0.0.0.0",
-        allow_unsafe_werkzeug=True,
+        # Under gevent (the deployed mode) this is ignored. Without gevent
+        # Flask-SocketIO falls back to the Werkzeug dev server and refuses to
+        # serve on it unless this is set; that refusal is what we want
+        # outside local debugging (MIP-719), so only debug sets it.
+        allow_unsafe_werkzeug=debug,
     )

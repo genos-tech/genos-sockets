@@ -91,10 +91,13 @@ def describe_cors_allow_list(raw, parsed):
             "supports_credentials=True is also set, so any third-party page can open a "
             "credentialed connection; outside local dev list the exact origins instead.",
         )
-    if not raw:
+    # A whitespace/comma-only value now parses to the same fallback as unset
+    # (config._parse_cors_origins, MIP-719); say which one it was.
+    if not raw or not raw.replace(",", "").strip():
+        what = "unset" if not raw else f"blank ({raw!r})"
         return (
             logging.WARNING,
-            f"CORS_ORIGINS is unset: {_BOTH} fall back to the dev-only allow-list {parsed!r}. "
+            f"CORS_ORIGINS is {what}: {_BOTH} fall back to the dev-only allow-list {parsed!r}. "
             "In a deployed environment EVERY browser origin is then refused with a header-less "
             '400 ("Not an accepted origin.") that the browser can only report as a missing '
             "Access-Control-Allow-Origin. Set CORS_ORIGINS to the exact scheme://host the app "
