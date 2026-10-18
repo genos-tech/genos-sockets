@@ -21,13 +21,10 @@ def register_task_comment_reaction_events(socketio):
     def handle_reaction(data):
         logger.info(f"task_comment_reaction: user={request.args.get('userName')}")
 
-        connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
-        connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
         method_type = data["method_type"]
-        project_name = data["project_name"]
 
         # Insert a new reaction
         if method_type == methodType.POST.value:
@@ -59,73 +56,34 @@ def register_task_comment_reaction_events(socketio):
                 },
             )
 
-        tsNow = get_utc_now_millisec_str()
-        reaction = {
-            "id": int(response["reaction_id"]),
-            "emoji": data["reaction_emoji"],
-            "sender": {
-                "userName": connected_user_name,
-                "userId": connected_user_id,
-                "avatarImgPath": "",
-                "tsLastSeen": "",
-                "tsJoined": "",
-                "customStatus": "",
-            },
-            "tsSent": tsNow,
-        }
-        activity = {
-            "wsType": "activity",
-            "activityId": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
-                activity_type=ACTIVITY_TYPE,
-                chat_type=CHAT_TYPE,
-                chat_id=data["project_id"],
-                thread_id=0,
-                message_id=int(
-                    str(data["task_id"]) + str(response["comment_id"])
-                ),  # NOTE: concat to make it unique
-            ),
-            "activityType": ACTIVITY_TYPE,
-            "chatType": CHAT_TYPE,
-            "chatId": int(data["project_id"]),
-            "chatName": project_name,
-            "dmPartnerUserId": "",
-            "dmPartnerUserName": "",
-            "dmPartnerUserEmail": "",
-            "isThread": False,
-            "threadId": 0,
-            "messageId": int(response["comment_id"]),
-            "messageUniqueKey": f"{data['project_id']}-{data['task_id']}",
-            "threadMessageUniqueKey": "",
-            "taskId": int(data["task_id"]) if data["task_id"] else None,
-            # Human-readable task id forwarded from the client; see
-            # message_handlers.py for the rationale.
-            "displayId": data.get("display_id") or None,
-            "projectId": int(data["project_id"]),
-            "projectName": project_name,
-            "firstLineContent": generate_first_line(data["comment_body"][0]),
-            "latestReaction": {
-                "emoji": data["reaction_emoji"],
-                "sender": {
-                    "userName": connected_user_name,
-                    "userId": connected_user_id,
-                    "avatarImgPath": "",
-                    "tsLastSeen": "",
-                    "tsJoined": "",
-                    "customStatus": "",
-                },
-                "tsSent": tsNow,
-            },
-            "latest_reaction_user": connected_user_id,
-            "senderId": data["comment_sender_id"],
-            "senderName": connected_user_name,
-            "reactions": [reaction],
-            "tsSent": tsNow,
-            "isRead": False,
-        }
+        else:
+            logger.warning(f"task_comment_reaction: unsupported method_type `{method_type}`")
+            return
 
-        send_to = f"prj-{data['project_id']}"
-        logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
-        send(activity, to=send_to, callback=acknowledge)
+        # Everything below is read from Django's answer, not from `data`.
+        # The client named the project room, the project's name, the task's
+        # display id, and the author and first line of the comment it
+        # reacted to; a reaction could land in any project room the sender
+        # was in, quoting any author saying anything. A refused write, or
+        # an answer without a project (an API that predates MIP-715), is
+        # not announced at all.
+        if not isinstance(response, dict) or "error" in response:
+            logger.warning(f"task_comment_reaction {method_type} refused: {response}")
+            return
+        project_id = response.get("projectId")
+        if not project_id:
+            logger.warning(f"task_comment_reaction: no projectId in {response}")
+            return
+        send_to = f"prj-{project_id}"
+
+        # Only a new reaction is news to the comment's author. An unreact
+        # still refreshes everyone's comment list below, but announcing it
+        # as an activity would file "X reacted to your comment" for a
+        # reaction that was just taken back.
+        if method_type == methodType.POST.value:
+            activity = _reaction_activity(response, data["reaction_emoji"], connected_user_id)
+            logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
+            send(activity, to=send_to, callback=acknowledge)
 
         # Send a message to the attendees in the project so they can
         # update their comments in the task.
@@ -139,53 +97,71 @@ def register_task_comment_reaction_events(socketio):
             callback=acknowledge,
         )
 
-        # Save the reaction only when `sender != reaction_user`
-        if str(data["comment_sender_id"]) != str(connected_user_id):
-            activity_to_db = {
-                "team": connected_user_team_id,
-                "activity_id": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
-                    activity_type=ACTIVITY_TYPE,
-                    chat_type=CHAT_TYPE,
-                    chat_id=data["project_id"],
-                    thread_id=0,
-                    message_id=int(
-                        str(data["task_id"]) + str(response["comment_id"])
-                    ),  # NOTE: concat to make it unique
-                ),
-                "activity_type": ACTIVITY_TYPE,
-                "chat_type": CHAT_TYPE,
-                "chat_id": int(data["project_id"]),
-                "chat_name": project_name,
-                "dm_partner_user": None,
-                "is_thread": False,
-                "thread_id": 0,
-                "message_id": int(response["comment_id"]),
-                "message_unique_key": f"{data['project_id']}-{data['task_id']}",
-                "thread_message_unique_key": None,
-                "task": int(data["task_id"]),
-                "project": int(data["project_id"]),
-                "first_line_content": generate_first_line(data["comment_body"][0]),
-                "latest_reaction": {
-                    "emoji": data["reaction_emoji"],
-                    "sender": {
-                        "userName": connected_user_name,
-                        "userId": connected_user_id,
-                        "avatarImgPath": "",
-                        "tsLastSeen": "",
-                        "tsJoined": "",
-                        "customStatus": "",
-                    },
-                    "tsSent": tsNow,
-                },
-                "sender": data["comment_sender_id"],
-                "receiver": None,
-                "reactions": [reaction],
-                "mentioned_user_ids": [],
-            }
+        # The reaction is persisted by the POST above, and its v3 activity
+        # is created there too. This used to also `PUT chat/activity/`, a
+        # legacy route that no longer exists, so that call only ever 404'd.
 
-            http_request_with_token(
-                access_token=access_token,
-                method=methodType.PUT,
-                url="chat/activity/",
-                data=activity_to_db,
-            )
+
+def _reaction_activity(response, emoji, connected_user_id) -> dict:
+    """The legacy `activity` a new reaction is announced with."""
+    project_id = int(response["projectId"])
+    task_id = int(response["task"])
+    comment_id = int(response["comment_id"])
+    project_name = response.get("projectName") or ""
+    sender_name = response.get("senderName") or ""
+    comment_body = response.get("commentBody") or []
+    ts_now = get_utc_now_millisec_str()
+    reactor = {
+        "userName": sender_name,
+        "userId": connected_user_id,
+        "avatarImgPath": "",
+        "tsLastSeen": "",
+        "tsJoined": "",
+        "customStatus": "",
+    }
+    return {
+        "wsType": "activity",
+        "activityId": "{activity_type}-{chat_type}-{chat_id}-{thread_id}-{message_id}".format(
+            activity_type=ACTIVITY_TYPE,
+            chat_type=CHAT_TYPE,
+            chat_id=project_id,
+            thread_id=0,
+            message_id=int(str(task_id) + str(comment_id)),  # NOTE: concat to make it unique
+        ),
+        "activityType": ACTIVITY_TYPE,
+        "chatType": CHAT_TYPE,
+        "chatId": project_id,
+        "chatName": project_name,
+        "dmPartnerUserId": "",
+        "dmPartnerUserName": "",
+        "dmPartnerUserEmail": "",
+        "isThread": False,
+        "threadId": 0,
+        "messageId": comment_id,
+        "messageUniqueKey": f"{project_id}-{task_id}",
+        "threadMessageUniqueKey": "",
+        "taskId": task_id,
+        "displayId": response.get("displayId") or None,
+        "projectId": project_id,
+        "projectName": project_name,
+        "firstLineContent": generate_first_line(comment_body[0]) if comment_body else "",
+        "latestReaction": {"emoji": emoji, "sender": reactor, "tsSent": ts_now},
+        "latest_reaction_user": connected_user_id,
+        # The comment's author, as Django has it. The client decides
+        # whether to file this as "someone reacted to your comment" by
+        # comparing it to itself, so a forged one put the notice in front
+        # of whoever it named. A deleted comment has no author: None
+        # matches no one.
+        "senderId": response.get("commentSenderId"),
+        "senderName": sender_name,
+        "reactions": [
+            {
+                "id": int(response["reaction_id"]),
+                "emoji": emoji,
+                "sender": reactor,
+                "tsSent": ts_now,
+            }
+        ],
+        "tsSent": ts_now,
+        "isRead": False,
+    }
