@@ -1,0 +1,9 @@
+# Reviewed gitleaks findings (MIP-720). One fingerprint per line, with the
+# reason it's safe on the line above: gitleaks doesn't strip a trailing
+# comment, so `fp  # why` would stop matching. Only add a fingerprint after
+# checking the value is a test fixture or was revoked.
+
+# A dev access JWT pasted into a file that has since been deleted. It
+# expired on 2025-03-22. The key that signed it is tracked in genos-docs
+# operations/SECRETS_INVENTORY.md.
+b2bcc7f93bb2a8453408b1fb0918253067ab8944:utils/djnago_backend_api.py:jwt:62
