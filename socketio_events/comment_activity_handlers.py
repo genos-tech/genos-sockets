@@ -40,7 +40,7 @@ _SURFACE_LABELS = {
 def register_comment_activity_events(socketio):
     @socketio.on("comment_activity")
     def handle_comment_activity(data):
-        logger.info(f"comment_activity: user={request.args.get('userName')}")
+        logger.info(f"comment_activity: user={request.args.get('userId')}")
 
         team_id = request.args.get("teamId")
         access_token = request.headers.get("Authorization")

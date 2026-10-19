@@ -20,7 +20,7 @@ CHAT_TYPE_TASK_BODY = 5
 def register_task_body_mention_events(socketio):
     @socketio.on("task_body_mention")
     def handle_task_body_mention(data):
-        logger.info(f"task_body_mention: user={request.args.get('userName')}")
+        logger.info(f"task_body_mention: user={request.args.get('userId')}")
 
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")

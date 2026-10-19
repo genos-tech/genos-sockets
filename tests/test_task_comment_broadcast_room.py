@@ -231,8 +231,17 @@ class TestReactionRoom(unittest.TestCase):
     def test_without_a_project_nothing_is_announced(self, mock_http, mock_send):
         reacted = self._reacted()
         del reacted["projectId"]
-        self._react(methodType.POST, reacted, mock_http)
+        with self.assertLogs("my_logger", "INFO") as logs:
+            self._react(methodType.POST, reacted, mock_http)
         mock_send.assert_not_called()
+        # The answer it turned down holds the comment and its author's name;
+        # the log says which keys were there, not what they held (MIP-622).
+        # And the user is named by id, not the client-supplied userName.
+        text = "\n".join(logs.output)
+        self.assertIn("no projectId in keys=", text)
+        self.assertIn("user=u1", text)
+        self.assertNotIn("the real one", text)
+        self.assertNotIn("Alice", text)
 
     @patch(f"{REACTION}.send")
     @patch(f"{REACTION}.http_request_with_token")

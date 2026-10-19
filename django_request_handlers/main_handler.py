@@ -1,7 +1,6 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
-from pprint import pprint
 
 import requests
 from cachetools import TTLCache
@@ -48,6 +47,23 @@ class methodType(Enum):
     DELETE = "DELETE"
 
 
+def describe_response(response) -> str:
+    """What to log about a Django answer a handler is turning down.
+
+    The error `http_request_with_token` packs on failure (a status line and
+    a URL), but only the keys of a body: a success-shaped answer missing
+    the field the handler wanted carries comment text, names and emails
+    (MIP-622).
+    """
+    if isinstance(response, dict):
+        if "error" in response:
+            return f"error={response['error']}"
+        return f"keys={sorted(response)}"
+    if isinstance(response, list):
+        return f"list of {len(response)}"
+    return type(response).__name__
+
+
 def _sanitize_url(url):
     _url = url[1:] if url[0] == "/" else url
     return _url if _url[-1] == "/" else _url + "/"
@@ -60,7 +76,6 @@ def http_request_with_token(
     queries: dict = None,
     data: dict = None,
     headers: dict = None,
-    print_response: bool = False,
 ):
     """
     Sends an HTTP POST request with an access token for authentication.
@@ -113,11 +128,6 @@ def http_request_with_token(
                 raise ValueError(f"Unexpected request type: {method}")
 
         response.raise_for_status()
-
-        if print_response:
-            logger.debug("Response:")
-            pprint(response.json())
-
         return response.json()
 
     except requests.exceptions.RequestException as e:

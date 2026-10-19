@@ -6,7 +6,7 @@ from cachetools import TTLCache
 from flask import request
 from flask_socketio import send
 
-from django_request_handlers.main_handler import cached_get, drop_cached
+from django_request_handlers.main_handler import cached_get, describe_response, drop_cached
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 
@@ -39,7 +39,7 @@ def register_heartbeat_events(socketio):
         access_token = request.headers.get("Authorization")
 
         if access_token in ["", None]:
-            logger.error(f"Something wrong in access_token: {access_token}")
+            logger.error("heartbeat without an access token")
             return
         if not isinstance(data, dict) or not data.get("is_online"):
             return
@@ -172,7 +172,7 @@ def _fallback_team_ids(access_token, connected_user_id) -> list:
         ttl=30,
     )
     if not isinstance(my_teams, list):
-        logger.error(f"getMyTeams did not return a team list: {my_teams}")
+        logger.error(f"getMyTeams did not return a team list: {describe_response(my_teams)}")
         return []
     return [
         str(team["teamId"])

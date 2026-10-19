@@ -30,7 +30,7 @@ NOTE_TYPE_LABELS = {
 def register_note_mention_events(socketio):
     @socketio.on("note_mention")
     def handle_note_mention(data):
-        logger.info(f"note_mention: user={request.args.get('userName')}")
+        logger.info(f"note_mention: user={request.args.get('userId')}")
 
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")

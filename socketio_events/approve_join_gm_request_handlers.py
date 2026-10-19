@@ -5,7 +5,11 @@ sys.path.append("..")
 from flask import request
 from flask_socketio import emit, send
 
-from django_request_handlers.main_handler import http_request_with_token, methodType
+from django_request_handlers.main_handler import (
+    describe_response,
+    http_request_with_token,
+    methodType,
+)
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 
@@ -55,7 +59,8 @@ def register_approve_join_gm_request_events(socketio):
                 or not prj_join_response.get("attendee")
             ):
                 logger.error(
-                    f"approve_join_gm_request failed for item={item_id}: {prj_join_response}"
+                    f"approve_join_gm_request failed for item={item_id}: "
+                    f"{describe_response(prj_join_response)}"
                 )
                 emit("request_error", {"message": "Failed to approve GM join request."})
                 return

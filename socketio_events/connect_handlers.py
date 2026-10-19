@@ -55,7 +55,7 @@ def register_connect_events(socketio):
         connected_user_id = request.args.get("userId")
         connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
-        logger.info(f"connect: user={connected_user_name} team={team_id}")
+        logger.info(f"connect: user={connected_user_id} team={team_id}")
 
         if access_token in ["", None]:
             emit(
@@ -148,7 +148,7 @@ def register_connect_events(socketio):
                     logger.error(error_msg)
                     emit("param_error", {"message": error_msg})
                     continue
-                logger.debug(f"`{connected_user_name}` joins to project `prj-{project_id}`")
+                logger.debug(f"`{connected_user_id}` joins to project `prj-{project_id}`")
                 join_room(f"prj-{project_id}")
         except Exception:
             logger.error(traceback.format_exc())
