@@ -35,8 +35,16 @@ Read in `config/config.py` and `app.py`:
 | `PORT`             | `8889`                         | Listen port (Railway injects this).                  |
 | `DJANGO_BASEURL`   | `http://localhost:8890/api/v2` | Base URL of genos-api. Set to the real host in prod. |
 | `FLASK_SECRET_KEY` | `dev-only-change-me`           | Flask session secret.                                |
-| `JWT_SECRET_KEY`   | `dev-only-change-me`           | **Must match genos-api's JWT secret.**               |
-| `CORS_ORIGINS`     | `http://localhost:3000`        | Comma-separated allowlist, or `*`.                   |
+| `CORS_ORIGINS`     | `http://localhost:3000`        | Comma-separated exact origins. Required (below).     |
+| `FLASK_DEBUG`      | `false`                        | Local debugging only (below).                        |
+
+There is no JWT key: this service never verifies a token itself. Every event
+forwards the client's bearer token to genos-api, which does.
+
+Outside `FLASK_DEBUG=true` the server refuses to start if `CORS_ORIGINS` is
+unset or blank (every browser origin would be refused), if an entry contains
+`*` (allow-all, or an unanchored pattern, both with credentials), or if gevent
+isn't installed (it would serve on the Werkzeug dev server).
 
 ## Running locally
 
@@ -45,7 +53,7 @@ pipenv sync
 pipenv run pip install -r requirements-dev.txt   # test tooling
 
 export DJANGO_BASEURL=http://localhost:8890/api/v2
-export JWT_SECRET_KEY=dev-only   # match genos-api
+export CORS_ORIGINS=http://localhost:3000
 
 pipenv run python app.py
 ```
@@ -62,8 +70,8 @@ Configured by `railway.toml`:
 - **Health check:** `/health` (30s timeout)
 - **Restart policy:** `ON_FAILURE`
 
-Set `DJANGO_BASEURL`, `JWT_SECRET_KEY` (matching genos-api), `FLASK_SECRET_KEY`,
-and `CORS_ORIGINS` as service variables.
+Set `DJANGO_BASEURL`, `FLASK_SECRET_KEY` and `CORS_ORIGINS` as service
+variables.
 
 ## CI
 
