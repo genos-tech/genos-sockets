@@ -6,6 +6,8 @@ import sys
 
 import pytz
 
+from utils.log_redaction import RedactingFormatter, redact
+
 # LOG_FORMAT=json emits single-line JSON so Railway (and any external log
 # dashboard) classify each line by its real level instead of stamping every
 # stdout line "info". Unset, local dev keeps the readable JST text format.
@@ -30,8 +32,9 @@ _RAILWAY_CONTEXT = {
 }
 
 
-# Define a custom logging format with JST time
-class JSTFormatter(logging.Formatter):
+# Define a custom logging format with JST time. Redacting, like the JSON
+# one: both mask secrets and emails (utils/log_redaction.py).
+class JSTFormatter(RedactingFormatter):
     def formatTime(self, record, datefmt=None):
         jst = pytz.timezone("Asia/Tokyo")
         dt = datetime.datetime.fromtimestamp(record.created, jst)
@@ -71,6 +74,9 @@ class RailwayJSONFormatter(logging.Formatter):
             value = os.environ.get(env_var)
             if value:
                 payload[field] = value
+        # Redacted before encoding, so the patterns see the text rather than
+        # its JSON escapes.
+        payload["message"] = redact(message)
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 

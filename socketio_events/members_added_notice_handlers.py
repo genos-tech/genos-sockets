@@ -5,7 +5,11 @@ sys.path.append("..")
 from flask import request
 from flask_socketio import emit, send
 
-from django_request_handlers.main_handler import http_request_with_token, methodType
+from django_request_handlers.main_handler import (
+    describe_response,
+    http_request_with_token,
+    methodType,
+)
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 
@@ -140,7 +144,7 @@ def register_members_added_notice_events(socketio):
         receiver_ids = data.get("receiver_ids") or []
 
         logger.info(
-            f"members_added_notice: user={request.args.get('userName')} "
+            f"members_added_notice: user={request.args.get('userId')} "
             f"kind={target_kind} target={target_name} receivers={len(receiver_ids)}"
         )
 
@@ -211,7 +215,7 @@ def register_members_added_notice_events(socketio):
             if not isinstance(notice_response, dict) or "data" not in notice_response:
                 logger.error(
                     f"members_added_notice: inbox POST rejected for "
-                    f"receiver={receiver_id}: {notice_response}"
+                    f"receiver={receiver_id}: {describe_response(notice_response)}"
                 )
                 continue
 

@@ -5,7 +5,11 @@ sys.path.append("..")
 from flask import request
 from flask_socketio import emit, send
 
-from django_request_handlers.main_handler import http_request_with_token, methodType
+from django_request_handlers.main_handler import (
+    describe_response,
+    http_request_with_token,
+    methodType,
+)
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 from utils.mention_handler import new_task_comment_mentions, update_task_comment_mentions
@@ -22,14 +26,16 @@ def _refused(response, method_type, task_id) -> bool:
     """
     if isinstance(response, dict) and "error" not in response:
         return False
-    logger.warning(f"task_comment {method_type} refused: task={task_id} response={response}")
+    logger.warning(
+        f"task_comment {method_type} refused: task={task_id} {describe_response(response)}"
+    )
     return True
 
 
 def register_task_comment_events(socketio):
     @socketio.on("task_comment")
     def handle_task_comment(data):
-        logger.info(f"task_comment: user={request.args.get('userName')}")
+        logger.info(f"task_comment: user={request.args.get('userId')}")
 
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")

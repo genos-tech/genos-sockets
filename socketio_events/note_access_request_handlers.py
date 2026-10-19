@@ -5,7 +5,11 @@ sys.path.append("..")
 from flask import request
 from flask_socketio import emit, send
 
-from django_request_handlers.main_handler import http_request_with_token, methodType
+from django_request_handlers.main_handler import (
+    describe_response,
+    http_request_with_token,
+    methodType,
+)
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 
@@ -25,7 +29,7 @@ def register_note_access_request_events(socketio):
         live `send()` to the owner.
         """
         logger.info(
-            f"note_access_request: user={request.args.get('userName')} "
+            f"note_access_request: user={request.args.get('userId')} "
             f"note_type={data.get('note_type')} note_id={data.get('note_id')}"
         )
 
@@ -50,7 +54,7 @@ def register_note_access_request_events(socketio):
         )
 
         if not isinstance(response, dict) or "error" in response or not response.get("receiver"):
-            logger.error(f"note_access_request failed: {response}")
+            logger.error(f"note_access_request failed: {describe_response(response)}")
             emit("request_error", {"message": "Failed to send the note access request."})
             return
 
@@ -98,7 +102,10 @@ def register_approve_note_access_request_events(socketio):
             or "error" in grant_response
             or not grant_response.get("attendee")
         ):
-            logger.error(f"approve_note_access_request failed for item={item_id}: {grant_response}")
+            logger.error(
+                f"approve_note_access_request failed for item={item_id}: "
+                f"{describe_response(grant_response)}"
+            )
             emit("request_error", {"message": "Failed to approve the note access request."})
             return
 

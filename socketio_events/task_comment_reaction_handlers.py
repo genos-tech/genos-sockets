@@ -5,7 +5,11 @@ sys.path.append("..")
 from flask import request
 from flask_socketio import send
 
-from django_request_handlers.main_handler import http_request_with_token, methodType
+from django_request_handlers.main_handler import (
+    describe_response,
+    http_request_with_token,
+    methodType,
+)
 from utils.callback_ack import acknowledge
 from utils.common import generate_first_line, get_utc_now_millisec_str
 from utils.custom_logger import CustomLogger
@@ -19,7 +23,7 @@ CHAT_TYPE = 4
 def register_task_comment_reaction_events(socketio):
     @socketio.on("task_comment_reaction")
     def handle_reaction(data):
-        logger.info(f"task_comment_reaction: user={request.args.get('userName')}")
+        logger.info(f"task_comment_reaction: user={request.args.get('userId')}")
 
         connected_user_id = request.args.get("userId")
         access_token = request.headers.get("Authorization")
@@ -68,11 +72,13 @@ def register_task_comment_reaction_events(socketio):
         # an answer without a project (an API that predates MIP-715), is
         # not announced at all.
         if not isinstance(response, dict) or "error" in response:
-            logger.warning(f"task_comment_reaction {method_type} refused: {response}")
+            logger.warning(
+                f"task_comment_reaction {method_type} refused: {describe_response(response)}"
+            )
             return
         project_id = response.get("projectId")
         if not project_id:
-            logger.warning(f"task_comment_reaction: no projectId in {response}")
+            logger.warning(f"task_comment_reaction: no projectId in {describe_response(response)}")
             return
         send_to = f"prj-{project_id}"
 
