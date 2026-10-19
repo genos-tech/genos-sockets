@@ -1,21 +1,30 @@
 # Monkey-patch the standard library BEFORE any other import so blocking I/O in
 # `requests`, `threading.Lock`, and friends becomes cooperative under gevent.
-# Falls back transparently to threading async_mode when gevent is not installed
-# (e.g. fresh checkout before `pipenv install`) — the backend still runs, just
-# without the concurrency boost.
+# Without gevent, Flask-SocketIO falls back to the Werkzeug dev server, which
+# isn't a production server. So that fallback is for local debugging only
+# (FLASK_DEBUG=true, e.g. a fresh checkout before `pipenv install`); anywhere
+# else a missing gevent stops the boot (MIP-621).
 try:
     from gevent import monkey  # noqa: E402
 
     monkey.patch_all()
     _ASYNC_MODE = "gevent"
 except ImportError:
-    # Print to stderr early — the regular logger isn't configured yet, and we
-    # need this visible so a missing dep doesn't silently regress concurrency.
+    # Print to stderr early — the regular logger isn't configured yet.
+    import os as _os
     import sys as _sys
 
+    if _os.environ.get("FLASK_DEBUG", "false").lower() != "true":
+        print(
+            "[app.py] FATAL: gevent is not installed, and without it this would "
+            "serve on the Werkzeug dev server. Run `pipenv sync`, or set "
+            "FLASK_DEBUG=true for local debugging.",
+            file=_sys.stderr,
+        )
+        raise SystemExit(1)
     print(
-        "[app.py] gevent not installed — falling back to threading async_mode. "
-        "Run `pipenv install` to enable cooperative concurrency.",
+        "[app.py] gevent not installed — falling back to threading async_mode "
+        "(FLASK_DEBUG). Run `pipenv install` to enable cooperative concurrency.",
         file=_sys.stderr,
     )
     _ASYNC_MODE = "threading"
@@ -24,10 +33,9 @@ import logging
 
 from flask import Flask, session
 from flask_cors import CORS
-from flask_jwt_extended import JWTManager
 from flask_socketio import SocketIO
 
-from config.config import Config
+from config.config import DEBUG, Config, validate_cors_origins
 from utils.cors_boot_log import describe_cors_allow_list
 from utils.custom_logger import CustomLogger, make_stream_handler
 
@@ -81,6 +89,9 @@ from socketio_events_v3 import register_v3_events
 
 logger = CustomLogger.setup_logger()
 
+# Before SocketIO/CORS are handed the list (MIP-621).
+validate_cors_origins(Config.CORS_ORIGINS_RAW, Config.CORS_ORIGINS, debug=DEBUG)
+
 app = Flask(__name__)
 app.config.from_object(Config)
 
@@ -90,7 +101,6 @@ socketio = SocketIO(
     cors_allowed_origins=Config.CORS_ORIGINS,
     manage_session=True,
 )
-jwt = JWTManager(app)
 CORS(
     app,
     resources={r"/*": {"origins": Config.CORS_ORIGINS}},
@@ -163,15 +173,15 @@ if __name__ == "__main__":
     import os
 
     port = int(os.environ.get("PORT", 8889))
-    debug = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
     socketio.run(
         app,
-        debug=debug,
+        debug=DEBUG,
         port=port,
         host="0.0.0.0",
         # Under gevent (the deployed mode) this is ignored. Without gevent
         # Flask-SocketIO falls back to the Werkzeug dev server and refuses to
         # serve on it unless this is set; that refusal is what we want
-        # outside local debugging (MIP-719), so only debug sets it.
-        allow_unsafe_werkzeug=debug,
+        # outside local debugging (MIP-719), so only debug sets it. The
+        # gevent check at the top stops a non-debug boot before here anyway.
+        allow_unsafe_werkzeug=DEBUG,
     )

@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "2fa658115b3a881a8ec478d66e66902f9be03929f6a5bad034fd980ac775aa4a"
+            "sha256": "b3c80053ada4ef6ae99ed6e2ebecf7c4a89dfa11f8558df65fa454a743e2392b"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -209,15 +209,6 @@
             "index": "pypi",
             "markers": "python_version >= '3.9' and python_version < '4.0'",
             "version": "==6.0.5"
-        },
-        "flask-jwt-extended": {
-            "hashes": [
-                "sha256:78fd0f460317facf3a0084a6457ffaf2f1dda9eefbd576f94cea35b0eadd5531",
-                "sha256:daad1981117f4972d63c363d013f290de307aad781a935921b603b714817393c"
-            ],
-            "index": "pypi",
-            "markers": "python_version >= '3.10' and python_version < '4'",
-            "version": "==4.7.4"
         },
         "flask-socketio": {
             "hashes": [
@@ -501,14 +492,6 @@
             ],
             "markers": "python_version >= '3.9'",
             "version": "==3.0.3"
-        },
-        "pyjwt": {
-            "hashes": [
-                "sha256:41571c89ca91598c79e8ef18a2d07367d4810fbbd6f637794879baf1b7703423",
-                "sha256:66adcc2aff09b3f1bbd95fc1e1577df8ac8723c978552fd43304c8a290ac5728"
-            ],
-            "markers": "python_version >= '3.9'",
-            "version": "==2.13.0"
         },
         "python-engineio": {
             "hashes": [

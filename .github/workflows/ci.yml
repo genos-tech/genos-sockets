@@ -29,8 +29,10 @@ jobs:
       PIPENV_VENV_IN_PROJECT: "1"
       # All optional (in-code defaults exist); set for determinism/quiet logs.
       FLASK_SECRET_KEY: test-secret
-      JWT_SECRET_KEY: test-secret
       DJANGO_BASEURL: http://localhost:8890/api/v2
+      # The import smoke boots app.py, which refuses an unset CORS_ORIGINS
+      # outside FLASK_DEBUG (MIP-621).
+      CORS_ORIGINS: http://localhost:3000
       LOG_LEVEL: WARNING
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
