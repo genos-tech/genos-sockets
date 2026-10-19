@@ -11,6 +11,11 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege (MIP-727): every job reads the repo and nothing more,
+# unless it says otherwise below (only `deploy` does).
+permissions:
+  contents: read
+
 concurrency:
   group: backend-flask-${{ github.ref }}
   cancel-in-progress: true
@@ -28,13 +33,14 @@ jobs:
       DJANGO_BASEURL: http://localhost:8890/api/v2
       LOG_LEVEL: WARNING
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.11"
-      - run: pip install --upgrade pip pipenv
+      # Pinned (MIP-727): same version as the Dockerfile and genos-api.
+      - run: pip install pipenv==2026.7.1
       - name: Cache venv
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .venv
           key: ${{ runner.os }}-py311-pipenv-${{ hashFiles('Pipfile.lock') }}
@@ -48,7 +54,7 @@ jobs:
         run: pipenv run python -c "import app"
       - name: Tests + coverage
         run: pipenv run pytest
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: flask-coverage
@@ -59,13 +65,33 @@ jobs:
     name: backend-flask-lint (report-only)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.11"
-      # ruff is a standalone binary; no project deps needed.
-      - run: pip install ruff
+      # ruff is a standalone binary; no project deps needed. Pinned, so a
+      # new ruff release can't change what this job reports overnight; keep
+      # it in step with requirements-dev.txt.
+      - run: pip install ruff==0.17.1
       - run: ruff check .
+
+  # Known-vulnerable dependencies (MIP-727). Report-only for now: the lock
+  # has open advisories, and making this required waits on those upgrades.
+  # Audits Pipfile.lock's hashed requirements without installing them.
+  pip-audit:
+    name: pip-audit (report-only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+      - run: pip install pipenv==2026.7.1 pip-audit==2.10.1
+      - name: Audit the locked production deps
+        run: |
+          pipenv requirements --hash > "$RUNNER_TEMP/requirements.txt"
+          pip-audit -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip \
+            --progress-spinner off --desc on
 
   # Build + deploy to GCP Cloud Run on merge to main, gated on backend-flask
   # (the required check) so a red test never ships. GCP had no CD for this
@@ -91,13 +117,13 @@ jobs:
       GCP_REGION: asia-northeast1
       AR: asia-northeast1-docker.pkg.dev/amplified-album-496413-t2/genos
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Authenticate to Google Cloud (keyless WIF)
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_DEPLOY_SA }}
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
       - name: Build + push sockets image (amd64 — Cloud Run requires it)
         run: |
           gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
