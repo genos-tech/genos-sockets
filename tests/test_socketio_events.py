@@ -85,17 +85,19 @@ class TestConnectHandler(unittest.TestCase):
         client.disconnect()
 
     @patch("socketio_events.connect_handlers.http_request_with_token")
-    def test_connect_emits_auth_error_on_missing_username(self, mock_http):
+    def test_connect_does_not_need_a_username_in_the_url(self, mock_http):
+        """The name used to be required here, and trusted. It is neither now
+        (MIP-732): a client that sends none connects like any other, so the
+        frontend can stop putting it in the URL."""
+        mock_http.side_effect = _connect_dispatch(user_id="u1")
         client = self.sio.test_client(
             self.app,
             query_string="teamId=t1&userId=u1",
             headers={"Authorization": "Bearer tok"},
         )
         received = client.get_received()
-        auth_errors = [m for m in received if m["name"] == "auth_error"]
-        self.assertEqual(len(auth_errors), 1)
-        self.assertIn("username", auth_errors[0]["args"][0]["message"].lower())
-        mock_http.assert_not_called()
+        self.assertEqual([m for m in received if m["name"] == "auth_error"], [])
+        self.assertTrue(client.is_connected())
         client.disconnect()
 
     @patch("socketio_events.connect_handlers.http_request_with_token")
