@@ -27,6 +27,7 @@ from django_request_handlers.main_handler import methodType
 from socketio_events.members_added_notice_handlers import (
     register_members_added_notice_events,
 )
+from utils.verified_identity import VerifiedUser
 
 HANDLER = "socketio_events.members_added_notice_handlers"
 
@@ -41,11 +42,21 @@ def _make_app():
 
 
 def _connect(sio, app):
+    # The URL still carries a name and an email, as an old client sends them. They
+    # are ignored (MIP-732): the identity below is what the token says.
     return sio.test_client(
         app,
         query_string="teamId=t1&userId=actor&userName=Alice&userEmail=alice@x.io",
         headers={"Authorization": "Bearer tok"},
     )
+
+
+ALICE = VerifiedUser(user_id="actor", name="Alice", email="alice@x.io")
+
+
+def _as_alice():
+    """The token resolves to Alice, whatever the URL says."""
+    return patch(f"{HANDLER}.resolve_verified_user", return_value=ALICE)
 
 
 def _inbox_response(item_id, already_exist=False):
@@ -70,6 +81,8 @@ def _inbox_posts(mock_http):
 class TestMembersAddedNotice(unittest.TestCase):
     def setUp(self):
         self.app, self.sio = _make_app()
+        self.resolver = _as_alice().start()
+        self.addCleanup(patch.stopall)
 
     @patch(f"{HANDLER}.send")
     @patch(f"{HANDLER}.http_request_with_token")

@@ -44,7 +44,6 @@ def register_comment_mention_events(socketio):
 
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
-        connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
         try:
@@ -129,7 +128,6 @@ def register_comment_mention_events(socketio):
             access_token=access_token,
             team_id=team_id,
             sender_user_id=connected_user_id,
-            sender_user_name=connected_user_name,
             chat_type=surface_type,
             chat_id=chat_id,
             chat_name=host_title,

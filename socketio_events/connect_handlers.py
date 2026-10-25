@@ -53,7 +53,6 @@ def register_connect_events(socketio):
         # on every socket open.
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
-        connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
         logger.info(f"connect: user={connected_user_id} team={team_id}")
 
@@ -61,12 +60,6 @@ def register_connect_events(socketio):
             emit(
                 "auth_error",
                 {"message": "Authorization token is missing or invalid"},
-            )
-            return
-        if connected_user_name in ["", "null", None]:
-            emit(
-                "auth_error",
-                {"message": "WS connected username not found"},
             )
             return
 

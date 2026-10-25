@@ -12,6 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.verified_identity import resolve_verified_user
 
 logger = CustomLogger.setup_logger()
 
@@ -156,8 +157,6 @@ def register_members_added_notice_events(socketio):
 
         connected_user_team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
-        connected_user_name = request.args.get("userName")
-        connected_user_email = request.args.get("userEmail")
 
         access_token = request.headers.get("Authorization")
         if access_token in ["", None]:
@@ -165,6 +164,16 @@ def register_members_added_notice_events(socketio):
             emit("auth_error", {"message": error_msg})
             logger.error(error_msg)
             return
+        # Name and email come from the token's own user, never the URL: this card
+        # is shown to the receivers as coming from them.
+        verified = resolve_verified_user(access_token)
+        if verified is None:
+            error_msg = "Authorization token is missing or invalid"
+            emit("auth_error", {"message": error_msg})
+            logger.error(error_msg)
+            return
+        connected_user_name = verified.name
+        connected_user_email = verified.email
 
         item_body = _build_item_body(
             team_id=connected_user_team_id,

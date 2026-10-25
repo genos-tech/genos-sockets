@@ -137,7 +137,6 @@ def emit_mention_activity(
     access_token,
     team_id,
     sender_user_id,
-    sender_user_name,
     chat_type,
     chat_id,
     chat_name,
@@ -166,6 +165,10 @@ def emit_mention_activity(
     # comment (via `comment_id`) so each comment dedupes independently, and
     # `is_comment` tags the row for the "in a comment" push wording.
     comment_id=None,
+    # Ignored. Callers used to pass the name read from the connect URL (MIP-732);
+    # nothing here ever used it, and accepting it keeps an older caller from
+    # failing with a TypeError.
+    sender_user_name=None,
 ):
     """Persist surface @mention activities to v3 and broadcast them live.
 

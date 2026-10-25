@@ -39,7 +39,6 @@ def register_task_comment_events(socketio):
 
         team_id = request.args.get("teamId")
         connected_user_id = request.args.get("userId")
-        connected_user_name = request.args.get("userName")
         access_token = request.headers.get("Authorization")
 
         method_type = data["method_type"]

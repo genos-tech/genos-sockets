@@ -8,6 +8,7 @@ from flask_socketio import emit, send
 from django_request_handlers.main_handler import http_request_with_token, methodType
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.verified_identity import resolve_team_name, resolve_verified_user
 
 logger = CustomLogger.setup_logger()
 
@@ -20,7 +21,6 @@ def register_approve_join_team_request_events(socketio):
         )
 
         connected_user_team_id = request.args.get("teamId")
-        connected_user_team_name = request.args.get("teamName")
         connected_user_id = request.args.get("userId")
 
         item_id = data["item_id"]
@@ -31,6 +31,21 @@ def register_approve_join_team_request_events(socketio):
             emit("auth_error", {"message": error_msg})
             logger.error(error_msg)
         else:
+            # The team name is shown to the requester as the name of the team they were
+            # let into, so it comes from the approver's own team list for the verified
+            # team id, never the URL. A team they are not in has no name, and the
+            # request is refused rather than approved under an invented one.
+            verified = resolve_verified_user(access_token)
+            connected_user_team_name = (
+                resolve_team_name(access_token, verified.user_id, connected_user_team_id)
+                if verified
+                else None
+            )
+            if not connected_user_team_name:
+                error_msg = "Team not found for this user"
+                emit("auth_error", {"message": error_msg})
+                logger.error(error_msg)
+                return
             prj_join_response = http_request_with_token(
                 access_token=access_token,
                 method=methodType.POST,
