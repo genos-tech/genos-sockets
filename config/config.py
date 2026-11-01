@@ -1,6 +1,5 @@
 import os
 import secrets
-from datetime import timedelta
 
 DJANGO_BASEURL = os.environ.get("DJANGO_BASEURL", "http://localhost:8890/api/v2")
 
@@ -51,6 +50,13 @@ def _parse_cors_origins(raw):
 
 
 class Config:
+    # No SESSION_COOKIE_* / PERMANENT_SESSION_LIFETIME here on purpose
+    # (MIP-856): this service issues no session cookie. It used to name one
+    # `chat_app_cookie` and mark every response's session permanent, which
+    # made Flask send it, without Secure or SameSite, on every request.
+    # If a handler ever needs `flask.session`, set SESSION_COOKIE_SECURE
+    # (off under DEBUG so http dev works) and SESSION_COOKIE_SAMESITE with it.
+    #
     # Fallbacks are per-process randoms, never known constants: this
     # service makes no authorization decision from Flask sessions or
     # local JWT verification (every event forwards the client's bearer
@@ -59,8 +65,6 @@ class Config:
     # A public string here would only be an attack surface if the env
     # vars ever went missing.
     SECRET_KEY = os.environ.get("FLASK_SECRET_KEY") or secrets.token_urlsafe(32)
-    SESSION_COOKIE_NAME = "chat_app_cookie"
-    PERMANENT_SESSION_LIFETIME = timedelta(minutes=60)
     # Kept next to the parsed list purely for the boot diagnostic in app.py:
     # the raw string is what shows stray quotes/whitespace/trailing slashes
     # (invisible once split), and it is the only way to tell "CORS_ORIGINS
