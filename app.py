@@ -31,7 +31,7 @@ except ImportError:
 
 import logging
 
-from flask import Flask, session
+from flask import Flask
 from flask_cors import CORS
 from flask_socketio import SocketIO
 
@@ -99,7 +99,11 @@ socketio = SocketIO(
     app,
     async_mode=_ASYNC_MODE,
     cors_allowed_origins=Config.CORS_ORIGINS,
-    manage_session=True,
+    # No Flask session cookie on this host (MIP-856). Nothing here reads or
+    # writes `flask.session`; True would only make Flask-SocketIO keep a
+    # per-socket copy of a session nothing uses. Identity comes from the
+    # bearer token every connect/event forwards to Django.
+    manage_session=False,
 )
 CORS(
     app,
@@ -121,12 +125,6 @@ CORS(
 # engineio cannot match) so they survive LOG_LEVEL=WARNING; see
 # utils/cors_boot_log.py.
 logger.log(*describe_cors_allow_list(Config.CORS_ORIGINS_RAW, Config.CORS_ORIGINS))
-
-
-@app.before_request
-def make_session_permanent():
-    # REF: https://msiz07-flask-docs-ja.readthedocs.io/ja/latest/config.html#PERMANENT_SESSION_LIFETIME
-    session.permanent = True
 
 
 @app.route("/health")
