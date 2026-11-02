@@ -1,4 +1,4 @@
-import random
+import secrets
 import string
 from datetime import datetime, timezone
 
@@ -35,7 +35,9 @@ def extract_ts_without_date_and_seconds(ts_str):
 
 
 def _randomname(n):
-    randlst = [random.choice(string.ascii_letters + string.digits) for i in range(n)]
+    # secrets, not random: nothing calls this outside tests today, but the
+    # result is the unguessable part of a mail address (bandit B311).
+    randlst = [secrets.choice(string.ascii_letters + string.digits) for i in range(n)]
     return "".join(randlst)
 
 

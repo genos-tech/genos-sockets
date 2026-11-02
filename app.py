@@ -175,7 +175,8 @@ if __name__ == "__main__":
         app,
         debug=DEBUG,
         port=port,
-        host="0.0.0.0",
+        # A container must listen on all interfaces for the platform to route to it.
+        host="0.0.0.0",  # nosec B104
         # Under gevent (the deployed mode) this is ignored. Without gevent
         # Flask-SocketIO falls back to the Werkzeug dev server and refuses to
         # serve on it unless this is set; that refusal is what we want
