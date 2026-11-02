@@ -98,6 +98,26 @@ jobs:
           pip-audit -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip \
             --progress-spinner off --desc on
 
+  # Static security analysis of our own Python (MIP-753). This repo is private,
+  # so CodeQL (paid GitHub Advanced Security) is not available; bandit is the
+  # free partial substitute: it finds dangerous calls (shell=True, eval, weak
+  # hashes, bind-all, unsafe deserialisation), not data-flow bugs. Gated at
+  # medium severity and above so low-confidence noise cannot turn every PR red;
+  # run `bandit -r . -x ./tests,./.venv` locally to see the low ones. A real
+  # finding gets fixed; a false positive gets a `# nosec BXXX` with the reason
+  # beside it. Pinned like ruff, so a new release cannot change the result
+  # overnight. Standalone: no project dependencies needed.
+  bandit:
+    name: bandit (required)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - run: pip install bandit==1.8.6
+      - run: bandit -r . -x ./tests,./.venv -ll
+
   # Build + deploy to GCP Cloud Run on merge to main, gated on backend-flask
   # (the required check) so a red test never ships. GCP had no CD for this
   # service before this — a merge only reached GCP via a manual rebuild.
