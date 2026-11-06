@@ -62,7 +62,7 @@ def register_task_body_mention_events(socketio):
         mentioned_group_ids = data.get("mentioned_group_ids") or []
         if mentioned_group_ids:
             resolved = resolve_groups(
-                access_token, set(str(g) for g in mentioned_group_ids)
+                access_token, set(str(g) for g in mentioned_group_ids), team_id=team_id
             )
             # resolve_groups returns {group_id: [user_id, ...]} — flatten the
             # member lists into the flat set of resolved user ids before

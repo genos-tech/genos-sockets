@@ -72,7 +72,9 @@ def register_comment_mention_events(socketio):
         # group cache can't skew who gets the activity.
         mentioned_group_ids = data.get("mentioned_group_ids") or []
         if mentioned_group_ids:
-            resolved = resolve_groups(access_token, set(str(g) for g in mentioned_group_ids))
+            resolved = resolve_groups(
+                access_token, set(str(g) for g in mentioned_group_ids), team_id=team_id
+            )
             resolved_user_ids = {str(u) for members in resolved.values() for u in (members or [])}
             newly_set = {str(u) for u in newly_mentioned_user_ids} | resolved_user_ids
             all_set = {str(u) for u in all_mentioned_user_ids} | resolved_user_ids
