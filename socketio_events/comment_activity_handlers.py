@@ -71,7 +71,9 @@ def register_comment_activity_events(socketio):
         mentioned_user_ids = list(data.get("mentioned_user_ids") or [])
         mentioned_group_ids = data.get("mentioned_group_ids") or []
         if mentioned_group_ids:
-            resolved = resolve_groups(access_token, set(str(g) for g in mentioned_group_ids))
+            resolved = resolve_groups(
+                access_token, set(str(g) for g in mentioned_group_ids), team_id=team_id
+            )
             resolved_user_ids = {str(u) for members in resolved.values() for u in (members or [])}
             mentioned_user_ids = list({str(u) for u in mentioned_user_ids} | resolved_user_ids)
 

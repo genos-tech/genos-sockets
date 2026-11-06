@@ -50,18 +50,26 @@ class extractMentions:
 extractMentionedUsers = extractMentions
 
 
-def resolve_groups(access_token: str, group_ids: set) -> dict:
+def resolve_groups(access_token: str, group_ids: set, team_id=None) -> dict:
     """POST {group_ids: [...]} → return the resolver dict
     `{group_id_str: [user_id_str, ...]}`. Soft-deleted / unknown groups
     come back with an empty list, so they silently drop out of the
-    fan-out."""
+    fan-out.
+
+    `team_id` is the team the mention was written in (MIP-1030). The API then
+    resolves only that team's groups, so a caller who belongs to two teams cannot
+    pull the other team's roster into this team's fan-out. Members who are no
+    longer on the group's team never come back, whether or not it is passed."""
     if not group_ids:
         return {}
+    data = {"group_ids": list(group_ids)}
+    if team_id:
+        data["team_id"] = team_id
     response = http_request_with_token(
         access_token=access_token,
         method=methodType.POST,
         url="mention-group/resolve/",
-        data={"group_ids": list(group_ids)},
+        data=data,
     )
     return (response or {}).get("resolved") or {}
 
