@@ -32,9 +32,23 @@ def _refused(response, method_type, task_id) -> bool:
     return True
 
 
+# What the SENDER's Socket.IO ack carries when Django turned the write down.
+# The broadcast to the room is a separate thing (`send(..., callback=...)`
+# acks per recipient); this is the return value of the handler itself.
+REFUSED_ACK = {"ok": False, "error": "refused"}
+
+
 def register_task_comment_events(socketio):
     @socketio.on("task_comment")
     def handle_task_comment(data):
+        """Persist a task comment write and announce it to the project room.
+
+        Returns the sender's ack, `{"ok": True, "commentId", "taskCommentCount"}`
+        once Django accepted the write and `{"ok": False, "error": ...}` when
+        it refused it or the method is unknown, so the app can tell a refused
+        delete from a done one. A client that passes no ack callback ignores
+        it. The room broadcast is unchanged by the ack.
+        """
         logger.info(f"task_comment: user={request.args.get('userId')}")
 
         team_id = request.args.get("teamId")
@@ -59,7 +73,7 @@ def register_task_comment_events(socketio):
                 },
             )
             if _refused(response, method_type, task_id):
-                return
+                return dict(REFUSED_ACK)
 
             mentioned_user_ids = new_task_comment_mentions(
                 access_token=access_token,
@@ -100,7 +114,7 @@ def register_task_comment_events(socketio):
                 },
             )
             if _refused(response, method_type, task_id):
-                return
+                return dict(REFUSED_ACK)
 
             deleted_user_ids, mentioned_user_ids = update_task_comment_mentions(
                 access_token=access_token,
@@ -143,7 +157,7 @@ def register_task_comment_events(socketio):
             # broadcast: peers would drop a comment that still exists, and
             # only a reload would bring it back.
             if _refused(response, method_type, task_id):
-                return
+                return dict(REFUSED_ACK)
 
             response_data = {
                 "wsType": "task",
@@ -161,7 +175,7 @@ def register_task_comment_events(socketio):
 
         else:
             logger.warning(f"task_comment: unsupported method_type `{method_type}`")
-            return
+            return {"ok": False, "error": "unsupported_method"}
 
         # The room is the one Django says the task is in, never the
         # `project_id` the client sent: that named any project the sender
@@ -197,3 +211,11 @@ def register_task_comment_events(socketio):
                     to=f"user:{recipient}",
                     namespace="/v3",
                 )
+
+        # The write is done whether or not it could be announced (a response
+        # without a projectId skips the room above), so the sender is told ok.
+        return {
+            "ok": True,
+            "commentId": response_data["commentId"],
+            "taskCommentCount": response.get("taskCommentCount"),
+        }
