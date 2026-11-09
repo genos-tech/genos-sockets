@@ -80,6 +80,7 @@ from socketio_events.note_mention_handlers import register_note_mention_events
 from socketio_events.ownership_claim_notice_handlers import (
     register_ownership_claim_notice_events,
 )
+from socketio_events.project_room_sync_handlers import register_project_room_sync_events
 from socketio_events.reject_request_handlers import register_reject_request_events
 from socketio_events.task_body_mention_handlers import register_task_body_mention_events
 from socketio_events.task_comment_handlers import register_task_comment_events
@@ -149,6 +150,7 @@ register_join_project_request_events(socketio)
 register_task_comment_events(socketio)
 register_task_comment_reaction_events(socketio)
 register_heartbeat_events(socketio)
+register_project_room_sync_events(socketio)
 register_approve_join_team_request_events(socketio)
 register_approve_join_project_request_events(socketio)
 register_join_gm_request_events(socketio)
