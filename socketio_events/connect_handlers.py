@@ -43,6 +43,25 @@ def _member_team_ids(access_token, user_id):
     return {str(t.get("teamId")) for t in teams if isinstance(t, dict)}
 
 
+PROJECT_ROOM_PREFIX = "prj-"
+
+
+def project_room(project_id) -> str:
+    """The room a project's task events (comments, reactions, ...) are sent to."""
+    return f"{PROJECT_ROOM_PREFIX}{project_id}"
+
+
+def is_joined_project(project) -> bool:
+    """Whether the caller is a MEMBER of this item of `project/projects/`.
+
+    That list is every project in the team, private ones included: it is how a
+    person finds a project to ask to join, so `isJoined` is the only thing in it
+    that says who may see inside. Anything other than a literal True (a missing
+    key from an older API included) is "not a member": the room is withheld.
+    """
+    return isinstance(project, dict) and project.get("isJoined") is True
+
+
 def register_connect_events(socketio):
     @socketio.on("connect")
     def handle_connect(auth=None):
@@ -124,7 +143,14 @@ def register_connect_events(socketio):
 
             # Project rooms — task_comment_handlers / task_body_mention_handlers
             # broadcast to `prj-{project_id}` for cross-pane task realtime.
-            # Django scopes this list to the caller, so it is authoritative.
+            #
+            # Only the projects the caller is a MEMBER of (MIP-1358). This list
+            # is NOT scoped to the caller's projects: it is every project in the
+            # team, private ones included, so joining a room per item put every
+            # team member in every project's room. A comment written in a private
+            # project reached the browser of a colleague who is not in it, comment
+            # text included. Membership is what the API itself uses to decide who
+            # may read a task (`can_access_task`).
             response = http_request_with_token(
                 access_token=access_token,
                 method=methodType.GET,
@@ -141,7 +167,9 @@ def register_connect_events(socketio):
                     logger.error(error_msg)
                     emit("param_error", {"message": error_msg})
                     continue
-                logger.debug(f"`{connected_user_id}` joins to project `prj-{project_id}`")
-                join_room(f"prj-{project_id}")
+                if not is_joined_project(project):
+                    continue
+                logger.debug(f"`{connected_user_id}` joins to project `{project_room(project_id)}`")
+                join_room(project_room(project_id))
         except Exception:
             logger.error(traceback.format_exc())

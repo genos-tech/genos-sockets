@@ -638,5 +638,90 @@ class TestHeartbeatAnnouncesTheServersCard(unittest.TestCase):
         self.assertEqual(mock_send.call_count, 5)
 
 
+
+class TestProjectRoomsFollowMembership(unittest.TestCase):
+    """MIP-1358: a socket sits in the rooms of the projects its user BELONGS to.
+
+    `project/projects/` lists every project in the team (private ones too, so a
+    person can find one to ask to join). The connect handler joined a room per
+    item, so every team member received every project's task events, comment text
+    included, whether or not they could open the project.
+    """
+
+    def setUp(self):
+        self.app, self.sio = _create_test_app()
+
+    def _rooms_joined(self, projects, mock_http, mock_join):
+        mock_http.side_effect = _connect_dispatch(user_id="u1", team_ids=("t1",), projects=projects)
+        client = self.sio.test_client(
+            self.app,
+            query_string="teamId=t1&userId=u1",
+            headers={"Authorization": "Bearer tok"},
+        )
+        self.assertTrue(client.is_connected())
+        client.disconnect()
+        return [c.args[0] for c in mock_join.call_args_list if str(c.args[0]).startswith("prj-")]
+
+    @patch("socketio_events.connect_handlers.join_room")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_only_joined_projects_get_a_room(self, mock_http, mock_join):
+        rooms = self._rooms_joined(
+            [
+                {"projectId": 1, "isJoined": True, "isPrivate": False},
+                {"projectId": 2, "isJoined": True, "isPrivate": True},
+                {"projectId": 3, "isJoined": False, "isPrivate": False},
+                {"projectId": 4, "isJoined": False, "isPrivate": True},
+            ],
+            mock_http,
+            mock_join,
+        )
+        self.assertEqual(sorted(rooms), ["prj-1", "prj-2"])
+
+    @patch("socketio_events.connect_handlers.join_room")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_a_private_project_the_user_is_not_in_gets_no_room(self, mock_http, mock_join):
+        rooms = self._rooms_joined(
+            [{"projectId": 9, "isJoined": False, "isPrivate": True}], mock_http, mock_join
+        )
+        self.assertEqual(rooms, [])
+
+    @patch("socketio_events.connect_handlers.join_room")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_a_missing_or_loose_isjoined_is_not_membership(self, mock_http, mock_join):
+        """An API that predates the field, or a truthy string, must not open a room."""
+        rooms = self._rooms_joined(
+            [
+                {"projectId": 1},
+                {"projectId": 2, "isJoined": None},
+                {"projectId": 3, "isJoined": "true"},
+                {"projectId": 4, "isJoined": 1},
+            ],
+            mock_http,
+            mock_join,
+        )
+        self.assertEqual(rooms, [])
+
+    @patch("socketio_events.connect_handlers.join_room")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_an_item_without_an_id_still_reports_the_param_error(self, mock_http, mock_join):
+        mock_http.side_effect = _connect_dispatch(
+            user_id="u1", team_ids=("t1",), projects=[{"isJoined": True}]
+        )
+        client = self.sio.test_client(
+            self.app, query_string="teamId=t1&userId=u1", headers={"Authorization": "Bearer tok"}
+        )
+        errors = [m for m in client.get_received() if m["name"] == "param_error"]
+        self.assertEqual(len(errors), 1)
+        client.disconnect()
+
+    @patch("socketio_events.connect_handlers.join_room")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_the_personal_and_team_rooms_are_unaffected(self, mock_http, mock_join):
+        self._rooms_joined([{"projectId": 1, "isJoined": False}], mock_http, mock_join)
+        joined = [c.args[0] for c in mock_join.call_args_list]
+        self.assertIn("u1", joined)
+        self.assertIn("t1", joined)
+
+
 if __name__ == "__main__":
     unittest.main()
