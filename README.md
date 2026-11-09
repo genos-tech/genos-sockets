@@ -37,6 +37,7 @@ Read in `config/config.py` and `app.py`:
 | `FLASK_SECRET_KEY` | `dev-only-change-me`           | Flask session secret.                                |
 | `CORS_ORIGINS`     | `http://localhost:3000`        | Comma-separated exact origins. Required (below).     |
 | `FLASK_DEBUG`      | `false`                        | Local debugging only (below).                        |
+| `SOCKETS_INTERNAL_SECRET` | _(empty)_               | Signs genos-api's calls to `/internal/*` (below). Unset = those routes answer 503. |
 
 There is no JWT key: this service never verifies a token itself. Every event
 forwards the client's bearer token to genos-api, which does.
@@ -45,6 +46,25 @@ Outside `FLASK_DEBUG=true` the server refuses to start if `CORS_ORIGINS` is
 unset or blank (every browser origin would be refused), if an entry contains
 `*` (allow-all, or an unanchored pattern, both with credentials), or if gevent
 isn't installed (it would serve on the Werkzeug dev server).
+
+## Internal routes (genos-api → this service)
+
+`POST /internal/broadcast/task-comment` re-sends a task-comment change to the
+project room `prj-<projectId>` as the `wsType: "task"` event the app already
+handles. genos-api calls it after it commits a comment written **outside** the
+`task_comment` socket handler (the agent's and MCP's comment tools, undo, plain
+REST), which nothing announced before (MIP-1336).
+
+- Body: `{"projectId", "taskId", "commentId", "action": "created"|"edited"|"deleted",
+  "taskCommentCount"?, "isPrivate"?}`. Facts only; no comment text is relayed.
+- Auth: `X-Genos-Timestamp` (unix seconds, ±60 s) and
+  `X-Genos-Signature: sha256=HMAC_SHA256(SOCKETS_INTERNAL_SECRET, "<timestamp>.<raw body>")`.
+  The service is public, so this is the only gate. Give it its own secret, not the
+  user-token key and not genos-collab's.
+- Answers: `200` sent, `400` malformed body, `401` bad/stale/missing signature,
+  `413` body over 4 KB, `503` `SOCKETS_INTERNAL_SECRET` unset.
+- This service keeps no message queue, so the broadcast only reaches sockets held
+  by **this** process: run a single instance.
 
 ## Running locally
 
@@ -71,7 +91,8 @@ Configured by `railway.toml`:
 - **Restart policy:** `ON_FAILURE`
 
 Set `DJANGO_BASEURL`, `FLASK_SECRET_KEY` and `CORS_ORIGINS` as service
-variables.
+variables. Add `SOCKETS_INTERNAL_SECRET` (the same value genos-api signs with)
+to turn on the genos-api → sockets task-comment push.
 
 ## CI
 

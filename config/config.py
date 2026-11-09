@@ -73,3 +73,7 @@ class Config:
     # else here — a change needs a process restart to take effect.
     CORS_ORIGINS_RAW = os.environ.get("CORS_ORIGINS")
     CORS_ORIGINS = _parse_cors_origins(CORS_ORIGINS_RAW)
+    # Signs genos-api's calls to the `/internal/*` routes (internal_routes.py,
+    # utils/internal_auth.py). Its own secret: not the user-token key and not
+    # genos-collab's. Unset = those routes answer 503 and relay nothing.
+    SOCKETS_INTERNAL_SECRET = os.environ.get("SOCKETS_INTERNAL_SECRET", "")

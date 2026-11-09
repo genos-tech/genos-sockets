@@ -48,6 +48,7 @@ for _lib in ("werkzeug", "engineio", "socketio"):
     _lib_logger.handlers = [make_stream_handler()]
     _lib_logger.propagate = False
 
+from internal_routes import register_internal_routes
 from socketio_events.approve_join_gm_request_handlers import (
     register_approve_join_gm_request_events,
 )
@@ -162,6 +163,9 @@ register_members_added_notice_events(socketio)
 register_reject_request_events(socketio)
 register_ownership_claim_notice_events(socketio)
 register_cross_team_notice_events(socketio)
+
+# genos-api -> this service: `/internal/*`, signed with SOCKETS_INTERNAL_SECRET.
+register_internal_routes(app, socketio)
 
 # Unified v3 messaging handlers — registered on the `/v3` namespace so
 # they live parallel to the legacy `/` events without conflict.
