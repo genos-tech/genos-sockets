@@ -75,6 +75,13 @@ Delivered only to one person, on every device they have open.
 | `pin.added` / `pin.removed`           | a message was pinned or unpinned                             |
 | `flag.added` / `flag.removed`         | they flagged or cleared a message                            |
 | `flag.completed` / `flag.uncompleted` | they marked a flagged message done, or reopened it           |
+| `membership.removed`                  | an owner or editor removed them from a team, project or chat |
+
+**`membership.removed`** (MIP-1371) carries `{scope: "team" | "project" | "channel", teamId,
+projectIds: [int], channels: [{kind, id}]}`: what they lost. By the time it arrives the server has
+already taken their open sockets out of those rooms (the `/internal/membership/removed` route,
+called by genos-api after the removal commits), so they stop receiving it; the event is for the
+app to update its lists. It is sent to this room only, so nobody else hears of it.
 
 **`activity.created` is per-recipient.** One event per person notified,
 each into their own room. This is why it is a realtime event and

@@ -66,6 +66,18 @@ REST), which nothing announced before (MIP-1336).
 - This service keeps no message queue, so the broadcast only reaches sockets held
   by **this** process: run a single instance.
 
+`POST /internal/membership/removed` (MIP-1371) takes a person's open sockets out of the
+rooms of what they were removed from. Removing a row in genos-api does not end a socket
+that has already joined a room, so the person kept receiving a project's task events and a
+chat's messages until their browser reconnected.
+
+- Body: `{"userId", "scope": "team"|"project"|"channel", "teamId", "projectIds": [int],
+  "channels": [{"kind": 1-4, "id"}]}`, at most 500 of each. A team removal also leaves the
+  team's own room. Their own user rooms are never left.
+- It sends `membership.removed` to the person's user room (`/v3`) so the app can update its
+  lists. Same auth as above; `413` over 64 KB. A person who is not connected is a `200`
+  with `"sockets": 0`.
+
 ## Running locally
 
 ```bash
