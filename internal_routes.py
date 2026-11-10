@@ -75,6 +75,108 @@ def build_task_comment_event(payload) -> dict | None:
     return event
 
 
+MEMBERSHIP_REMOVED_PATH = "/internal/membership/removed"
+# Ids only, but a team removal names every project and chat the person was in.
+MAX_MEMBERSHIP_BODY_BYTES = 65536
+MAX_ROOMS = 500
+SCOPES = ("team", "project", "channel")
+V2_NAMESPACE = "/"
+V3_NAMESPACE = "/v3"
+
+
+def _is_text_id(value, *, limit: int = 64) -> bool:
+    """A short id made of letters, digits and dashes (a UUID, or a channel id)."""
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= limit
+        and all(c.isalnum() or c == "-" for c in value)
+    )
+
+
+def build_membership_removal(payload) -> dict | None:
+    """What to take a person out of, from a request body; None if it is malformed.
+
+    `{"userId", "scope": "team"|"project"|"channel", "teamId", "projectIds": [int],
+    "channels": [{"kind": 1-4, "id": str}]}`. Facts only: sockets builds the room names.
+    A team removal also leaves the team's own room; any scope leaves what is listed.
+    """
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("userId")
+    team_id = payload.get("teamId")
+    scope = payload.get("scope")
+    if not (_is_text_id(user_id) and _is_text_id(team_id) and scope in SCOPES):
+        return None
+    projects = payload.get("projectIds", [])
+    channels = payload.get("channels", [])
+    if not isinstance(projects, list) or not isinstance(channels, list):
+        return None
+    if len(projects) > MAX_ROOMS or len(channels) > MAX_ROOMS:
+        return None
+    if not all(_is_id(p) for p in projects):
+        return None
+    clean_channels = []
+    for ch in channels:
+        if not isinstance(ch, dict):
+            return None
+        kind, cid = ch.get("kind"), ch.get("id")
+        if not (isinstance(kind, int) and not isinstance(kind, bool) and 1 <= kind <= 4):
+            return None
+        if not _is_text_id(cid):
+            return None
+        clean_channels.append({"kind": kind, "id": cid})
+    return {
+        "userId": user_id,
+        "teamId": team_id,
+        "scope": scope,
+        "projectIds": list(dict.fromkeys(projects)),
+        "channels": clean_channels,
+    }
+
+
+def rooms_to_leave(removal: dict) -> dict[str, list[str]]:
+    """{namespace: rooms} the removed person's sockets must leave."""
+    from socketio_events.connect_handlers import project_room
+    from socketio_events_v3._helpers import room_for_channel, room_for_team
+
+    v2 = [project_room(p) for p in removal["projectIds"]]
+    v3 = [room_for_channel(c["kind"], c["id"]) for c in removal["channels"]]
+    if removal["scope"] == "team":
+        v2.append(removal["teamId"])
+        v3.append(room_for_team(removal["teamId"]))
+    return {V2_NAMESPACE: v2, V3_NAMESPACE: v3}
+
+
+def apply_membership_removal(socketio, removal: dict) -> int:
+    """Take every socket of the person out of the rooms; tell them. Returns how many sockets.
+
+    The person's sockets are found in their own rooms (`<userId>` on `/`, `user:<userId>` on
+    `/v3`), which they join on connect, and each leaves the rooms of what they lost, so
+    their open browser stops receiving it at once instead of when it reconnects. Rooms they
+    were never in are ignored by the server. The notice goes to their user room, which they
+    keep, so the app can update its lists.
+    """
+    from socketio_events_v3._helpers import room_for_user
+
+    user_rooms = {V2_NAMESPACE: removal["userId"], V3_NAMESPACE: room_for_user(removal["userId"])}
+    rooms = rooms_to_leave(removal)
+    manager = socketio.server.manager
+    sockets = 0
+    for namespace, user_room in user_rooms.items():
+        for sid, _eio in list(manager.get_participants(namespace, user_room)):
+            sockets += 1
+            for room in rooms[namespace]:
+                socketio.server.leave_room(sid, room, namespace=namespace)
+    notice = {
+        "scope": removal["scope"],
+        "teamId": removal["teamId"],
+        "projectIds": removal["projectIds"],
+        "channels": removal["channels"],
+    }
+    socketio.emit("membership.removed", notice, to=user_rooms[V3_NAMESPACE], namespace=V3_NAMESPACE)
+    return sockets
+
+
 def register_internal_routes(app, socketio, secret: str | None = None) -> None:
     """Add `/internal/*` to `app`. `secret` defaults to `SOCKETS_INTERNAL_SECRET`."""
     signing_secret = Config.SOCKETS_INTERNAL_SECRET if secret is None else secret
@@ -107,3 +209,32 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
 
         socketio.send(event, to=f"prj-{event['projectId']}")
         return jsonify({"ok": True}), 200
+
+    @app.post(MEMBERSHIP_REMOVED_PATH)
+    def membership_removed():
+        """A person was removed from a team, project or chat (MIP-1371): take their open
+        sockets out of its rooms now, so they stop receiving it before they reconnect."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_MEMBERSHIP_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_MEMBERSHIP_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal membership push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        removal = build_membership_removal(request.get_json(silent=True))
+        if removal is None:
+            return jsonify({"error": "invalid body"}), 400
+
+        sockets = apply_membership_removal(socketio, removal)
+        return jsonify({"ok": True, "sockets": sockets}), 200
