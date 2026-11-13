@@ -75,6 +75,38 @@ def build_task_comment_event(payload) -> dict | None:
     return event
 
 
+ACTIVITY_PATH = "/internal/broadcast/activity"
+# One serialized activity: a few items of ids and short titles. 16 KB is far above that.
+MAX_ACTIVITY_BODY_BYTES = 16384
+# `ActivityType` in genos-api: 1 thread_reply ... 6 ai_app.
+ACTIVITY_TYPES = range(1, 7)
+
+
+def build_activity_push(payload) -> tuple[str, dict] | None:
+    """`(recipient user id, the activity)` for a request body, or None if it is malformed.
+
+    `{"userId": str, "activity": {...}}`, the activity exactly as genos-api's
+    `ActivitySerializer` wrote it (what the `activity.created` events the handlers relay
+    already carry). It is relayed as given, so the wire format stays genos-api's; this only
+    refuses what is not one: not an object, no id, an unknown type, or an activity that is
+    for somebody other than the room it would be sent to.
+    """
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("userId")
+    activity = payload.get("activity")
+    if not _is_text_id(user_id) or not isinstance(activity, dict):
+        return None
+    if not _is_text_id(activity.get("id")):
+        return None
+    atype = activity.get("activityType")
+    if not isinstance(atype, int) or isinstance(atype, bool) or atype not in ACTIVITY_TYPES:
+        return None
+    if activity.get("recipientUserId") != user_id:
+        return None
+    return user_id, activity
+
+
 MEMBERSHIP_REMOVED_PATH = "/internal/membership/removed"
 # Ids only, but a team removal names every project and chat the person was in.
 MAX_MEMBERSHIP_BODY_BYTES = 65536
@@ -208,6 +240,37 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
             return jsonify({"error": "invalid body"}), 400
 
         socketio.send(event, to=f"prj-{event['projectId']}")
+        return jsonify({"ok": True}), 200
+
+    @app.post(ACTIVITY_PATH)
+    def broadcast_activity():
+        """An activity genos-api made without a socket handler to announce it (MIP-1432: what
+        a member's AI app did over MCP): send `activity.created` to the recipient's `/v3`
+        user room, the event and room the Activity feed already listens on."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_ACTIVITY_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_ACTIVITY_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal activity push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_activity_push(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        user_id, activity = pushed
+
+        socketio.emit("activity.created", activity, to=f"user:{user_id}", namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
     @app.post(MEMBERSHIP_REMOVED_PATH)
