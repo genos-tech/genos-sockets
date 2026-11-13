@@ -107,6 +107,13 @@ def build_activity_push(payload) -> tuple[str, dict] | None:
     return user_id, activity
 
 
+MESSAGE_PATH = "/internal/broadcast/message"
+# One serialized message. A task card is a few KB (its blocks, mentions, metadata); 128 KB is far
+# above that and still bounded.
+MAX_MESSAGE_BODY_BYTES = 131072
+# What genos-api says happened -> the event the chat already listens on for it.
+MESSAGE_EVENTS = {"created": "message.created", "updated": "message.updated"}
+
 MEMBERSHIP_REMOVED_PATH = "/internal/membership/removed"
 # Ids only, but a team removal names every project and chat the person was in.
 MAX_MEMBERSHIP_BODY_BYTES = 65536
@@ -164,6 +171,36 @@ def build_membership_removal(payload) -> dict | None:
         "projectIds": list(dict.fromkeys(projects)),
         "channels": clean_channels,
     }
+
+
+def build_message_push(payload) -> tuple[str, str, dict] | None:
+    """`(event name, room, message)` for a request body, or None if it is malformed (MIP-1459).
+
+    `{"event": "created"|"updated", "message": {...}}`, the message exactly as genos-api's
+    `MessageSerializer` wrote it (what the `message.created` / `message.updated` events the
+    handlers relay already carry). It is relayed as given, so the wire format stays genos-api's;
+    this only refuses what is not one: not an object, an unknown event, no id, or no channel to
+    send it to. The ROOM comes from the message's own channel, never from a separate field, so a
+    body cannot name one place and carry another's message.
+    """
+    from socketio_events_v3._helpers import public_fields, room_for_channel
+
+    if not isinstance(payload, dict):
+        return None
+    name = payload.get("event")
+    message = payload.get("message")
+    if not isinstance(name, str) or name not in MESSAGE_EVENTS or not isinstance(message, dict):
+        return None
+    if not _is_text_id(message.get("id")) or not _is_text_id(message.get("channelId")):
+        return None
+    kind = message.get("channelKind")
+    if not (isinstance(kind, int) and not isinstance(kind, bool) and 1 <= kind <= 4):
+        return None
+    return (
+        MESSAGE_EVENTS[name],
+        room_for_channel(kind, message["channelId"]),
+        public_fields(message),
+    )
 
 
 def rooms_to_leave(removal: dict) -> dict[str, list[str]]:
@@ -271,6 +308,38 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         user_id, activity = pushed
 
         socketio.emit("activity.created", activity, to=f"user:{user_id}", namespace=V3_NAMESPACE)
+        return jsonify({"ok": True}), 200
+
+    @app.post(MESSAGE_PATH)
+    def broadcast_message():
+        """A message genos-api wrote without a socket handler to announce it (MIP-1459: the
+        task card it posts for a task made over MCP): send `message.created` / `message.updated`
+        to the channel's `/v3` room, the event and room the chat already listens on, so a
+        colleague who has that chat open sees it now instead of at their next sync."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_MESSAGE_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_MESSAGE_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal message push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_message_push(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        event, room, message = pushed
+
+        socketio.emit(event, message, to=room, namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
     @app.post(MEMBERSHIP_REMOVED_PATH)
