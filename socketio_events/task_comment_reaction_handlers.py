@@ -82,6 +82,16 @@ def register_task_comment_reaction_events(socketio):
             return
         send_to = f"prj-{project_id}"
 
+        # A repeat POST (the person already had this emoji on the comment) is answered 200 with
+        # the row already there and `created: false` (MIP-1595); the HTTP client above returns
+        # the body of any 2xx alike, so this field is the only way to tell it from a new one.
+        # Nothing changed, so nothing is announced: no live toast, no comment-list refresh.
+        # Only an explicit false skips: an API that does not send `created` yet (or sends null)
+        # is announced as a new reaction, the behaviour before this field existed.
+        if method_type == methodType.POST.value and response.get("created") is False:
+            logger.debug(f"task_comment_reaction: repeat by `{connected_user_id}`, not announced")
+            return
+
         # Only a new reaction is news to the comment's author. An unreact
         # still refreshes everyone's comment list below, but announcing it
         # as an activity would file "X reacted to your comment" for a

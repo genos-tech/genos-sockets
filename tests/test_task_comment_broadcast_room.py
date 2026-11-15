@@ -215,6 +215,41 @@ class TestReactionRoom(unittest.TestCase):
 
     @patch(f"{REACTION}.send")
     @patch(f"{REACTION}.http_request_with_token")
+    def test_a_repeat_reaction_is_not_announced_again(self, mock_http, mock_send):
+        """MIP-1595: a repeat POST answers 200 with the row already there and `created: false`.
+        The HTTP client returns the body of any 2xx alike, so this field is how a repeat is told
+        from a new reaction: no live toast, and no room refresh (nothing changed)."""
+        self._react(methodType.POST, self._reacted(created=False), mock_http)
+        mock_send.assert_not_called()
+
+    @patch(f"{REACTION}.send")
+    @patch(f"{REACTION}.http_request_with_token")
+    def test_a_new_reaction_that_says_created_is_announced(self, mock_http, mock_send):
+        self._react(methodType.POST, self._reacted(created=True), mock_http)
+        self.assertEqual(_rooms(mock_send), ["prj-7", "prj-7"])
+        self.assertEqual(mock_send.call_args_list[0].args[0]["wsType"], "activity")
+
+    @patch(f"{REACTION}.send")
+    @patch(f"{REACTION}.http_request_with_token")
+    def test_an_api_that_does_not_send_created_yet_is_announced_as_before(
+        self, mock_http, mock_send
+    ):
+        """The deploy order is genos-api first, but this must not depend on it: a missing (or
+        null) `created` is today's behaviour, a new reaction. Only an explicit false skips."""
+        for answer in (self._reacted(), self._reacted(created=None)):
+            mock_send.reset_mock()
+            self._react(methodType.POST, answer, mock_http)
+            self.assertEqual(_rooms(mock_send), ["prj-7", "prj-7"])
+
+    @patch(f"{REACTION}.send")
+    @patch(f"{REACTION}.http_request_with_token")
+    def test_only_a_post_reads_created(self, mock_http, mock_send):
+        """An unreact refreshes the comments whatever else its answer carries."""
+        self._react(methodType.DELETE, self._reacted(created=False), mock_http)
+        self.assertEqual(_rooms(mock_send), ["prj-7"])
+
+    @patch(f"{REACTION}.send")
+    @patch(f"{REACTION}.http_request_with_token")
     def test_a_refused_reaction_is_not_announced(self, mock_http, mock_send):
         self._react(methodType.POST, {"error": "403 Forbidden"}, mock_http)
         mock_send.assert_not_called()
