@@ -156,6 +156,29 @@ def _is_text_id(value, *, limit: int = 64) -> bool:
     )
 
 
+TODO_PATH = "/internal/broadcast/todo"
+# A user id and a team id: nothing else rides on it.
+MAX_TODO_BODY_BYTES = 1024
+
+
+def build_todo_push(payload) -> tuple[str, str | None] | None:
+    """`(owner user id, team id or None)` for a request body, or None if it is malformed.
+
+    `{"userId": str, "teamId"?: str}` (MIP-1626). It says only THAT the owner's to-dos changed,
+    never what they are: a to-do is private to one person, and this route must not be a way to put
+    text in front of anybody. The app answers by re-reading its list with its own token.
+    """
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("userId")
+    if not _is_text_id(user_id):
+        return None
+    team_id = payload.get("teamId")
+    if team_id is not None and not _is_text_id(team_id):
+        return None
+    return user_id, team_id
+
+
 def build_membership_removal(payload) -> dict | None:
     """What to take a person out of, from a request body; None if it is malformed.
 
@@ -428,3 +451,36 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
 
         sockets = apply_membership_removal(socketio, removal)
         return jsonify({"ok": True, "sockets": sockets}), 200
+
+    @app.post(TODO_PATH)
+    def broadcast_todo():
+        """A member's to-dos changed with no socket handler to announce it (MIP-1626: a to-do
+        written over MCP, by the in-app agent or by another REST client): send `todo.changed` to
+        the OWNER's `/v3` user room, so every tab they have open re-reads its list. Facts only."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_TODO_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_TODO_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal todo push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_todo_push(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        user_id, team_id = pushed
+
+        socketio.emit(
+            "todo.changed", {"teamId": team_id}, to=f"user:{user_id}", namespace=V3_NAMESPACE
+        )
+        return jsonify({"ok": True}), 200

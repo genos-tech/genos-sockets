@@ -66,6 +66,16 @@ REST), which nothing announced before (MIP-1336).
 - This service keeps no message queue, so the broadcast only reaches sockets held
   by **this** process: run a single instance.
 
+`POST /internal/broadcast/todo` (MIP-1626) tells a person's open apps that their to-dos changed.
+A to-do written over MCP, by the in-app agent or by another REST client was saved and announced to
+nobody, so the To-do page showed it only after a reload. genos-api calls this after the write
+commits.
+
+- Body: `{"userId", "teamId"?}`, nothing else (max 1 KB). It sends `todo.changed` with
+  `{teamId}` to that person's `user:<userId>` room on `/v3`, so every tab of the OWNER hears it
+  and nobody else does. No to-do content is relayed; the app re-reads its list with its own
+  token. Same auth as above; `413` over 1 KB.
+
 `POST /internal/membership/removed` (MIP-1371) takes a person's open sockets out of the
 rooms of what they were removed from. Removing a row in genos-api does not end a socket
 that has already joined a room, so the person kept receiving a project's task events and a
