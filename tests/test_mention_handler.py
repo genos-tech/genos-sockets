@@ -1,4 +1,4 @@
-"""Deep unit tests for backend/utils/mention_handler.py.
+"""Deep unit tests for utils/mention_handler.py.
 
 Focus (complements the shallow TestMentionHandler in test_utils.py):
   - extractMentions.extract: user_ids + group_ids collection, truthiness

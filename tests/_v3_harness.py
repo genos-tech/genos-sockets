@@ -5,7 +5,7 @@ individual test modules so new tests can import one canonical copy:
 
     from tests._v3_harness import create_v3_app, v3_connect, connect_dispatch
 
-Resolved via `pythonpath = .` in backend/pytest.ini (`tests` is a package).
+Resolved via `pythonpath = .` in pytest.ini (`tests` is a package).
 
 Patch rule (important): every v3 handler does
 `from socketio_events_v3._http import django_call`, binding the name into

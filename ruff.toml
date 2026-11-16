@@ -1,4 +1,4 @@
-# Shared ruff config for the two Python services (backend/, backend_django/).
+# Ruff config for genos-sockets (same baseline as genos-api/ruff.toml; the two are separate copies).
 # Lint is wired into CI as REPORT-ONLY (non-required) to start: the codebase
 # has never been linted, so expect many findings. Tighten/auto-fix in a
 # dedicated cleanup pass, then consider flipping the lint checks to required.

@@ -1,7 +1,7 @@
 """
 Unified Flask SocketIO event handlers (v3).
 
-Sits parallel to the legacy `backend/socketio_events/` package — the
+Sits parallel to the legacy `socketio_events/` package — the
 legacy handlers stay live during the rewrite so the existing frontend
 keeps working unchanged. New events are registered on a separate
 `/v3` namespace so there is zero collision risk; old clients connect
