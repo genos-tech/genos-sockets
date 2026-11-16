@@ -8,7 +8,7 @@ emitting the legacy `/`-namespace socket events `task_body_mention`,
 emit to each recipient's `user:{id}` room on the `/v3` namespace.
 
 Run (pytest is NOT installed in this env):
-    cd backend && python -m unittest tests.test_socketio_mention_activity -v
+    python -m unittest tests.test_socketio_mention_activity -v
 
 Patch targets note: `django_call` and `emit` are bound into
 `utils.activity_emitter` at import, so they are patched THERE
