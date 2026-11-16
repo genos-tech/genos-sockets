@@ -22,9 +22,7 @@ select = ["E", "F", "W", "I"]
 # follow-up cleanup pass once the noise is burned down.
 ignore = [
     "E501", # line-too-long
-    "F403", # star import — Django settings do `from .settings import *`
-    "F405", # name may be undefined / from star import — same Django pattern
-    "E402", # import-not-at-top — Django settings + conditional imports
+    "E402", # import-not-at-top — app.py imports come after its gevent monkey-patch try/except and logger-redirect loop
     "F841", # unused local variable (minor; revisit)
     "E712", # `== True` / `== False` comparisons (minor; revisit)
 ]
