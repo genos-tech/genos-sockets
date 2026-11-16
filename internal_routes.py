@@ -112,25 +112,6 @@ INBOX_PATH = "/internal/broadcast/inbox"
 MAX_INBOX_BODY_BYTES = 1024
 
 
-def build_inbox_push(payload) -> tuple[str, str | None] | None:
-    """`(recipient user id, team id or None)` for a request body, or None if it is malformed.
-
-    `{"userId": str, "teamId"?: str}` (MIP-1627). It says only THAT the user's inbox changed,
-    never what is in it: an Inbox row can hold a request's text, a digest or a report, and this
-    route must not be a way to put content in front of a person. The app answers by running the
-    delta sync it already has, which re-reads the rows with the member's own token.
-    """
-    if not isinstance(payload, dict):
-        return None
-    user_id = payload.get("userId")
-    if not _is_text_id(user_id):
-        return None
-    team_id = payload.get("teamId")
-    if team_id is not None and not _is_text_id(team_id):
-        return None
-    return user_id, team_id
-
-
 MESSAGE_PATH = "/internal/broadcast/message"
 # One serialized message. A task card is a few KB (its blocks, mentions, metadata); 128 KB is far
 # above that and still bounded.
@@ -161,12 +142,14 @@ TODO_PATH = "/internal/broadcast/todo"
 MAX_TODO_BODY_BYTES = 1024
 
 
-def build_todo_push(payload) -> tuple[str, str | None] | None:
-    """`(owner user id, team id or None)` for a request body, or None if it is malformed.
+def build_user_nudge(payload) -> tuple[str, str | None] | None:
+    """`(user id, team id or None)` for a request body, or None if it is malformed.
 
-    `{"userId": str, "teamId"?: str}` (MIP-1626). It says only THAT the owner's to-dos changed,
-    never what they are: a to-do is private to one person, and this route must not be a way to put
-    text in front of anybody. The app answers by re-reading its list with its own token.
+    `{"userId": str, "teamId"?: str}`: the body of every user-room nudge (`INBOX_PATH` MIP-1627,
+    `TODO_PATH` MIP-1626). It says only THAT something of that user's changed, never what it is:
+    an Inbox row can hold a request's text, a digest or a report, a to-do is private to one
+    person, and these routes must not be a way to put content in front of anybody. The app
+    answers by re-reading its own rows with the member's own token.
     """
     if not isinstance(payload, dict):
         return None
@@ -177,6 +160,59 @@ def build_todo_push(payload) -> tuple[str, str | None] | None:
     if team_id is not None and not _is_text_id(team_id):
         return None
     return user_id, team_id
+
+
+# The names each route's tests (and callers) already use.
+build_inbox_push = build_todo_push = build_user_nudge
+
+
+def register_user_nudge(
+    app,
+    socketio,
+    signing_secret: str | None,
+    *,
+    path: str,
+    event: str,
+    endpoint: str,
+    label: str,
+    max_body_bytes: int,
+) -> None:
+    """Add one signed `POST <path>` that emits `event` to ONE user's `/v3` room and nothing else.
+
+    Every such route is the same: refuse if no secret is configured (503), refuse a body over
+    `max_body_bytes` (413), check the api's signature (401), validate `{userId, teamId?}` (400),
+    then send `{"teamId": ...}` to `user:<userId>`. Only the path, the event name, the size limit
+    and the label in the refusal log differ, so a change to that flow is made once, here.
+    """
+
+    def view():
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > max_body_bytes:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > max_body_bytes:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning(f"internal {label} push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_user_nudge(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        user_id, team_id = pushed
+
+        socketio.emit(event, {"teamId": team_id}, to=f"user:{user_id}", namespace=V3_NAMESPACE)
+        return jsonify({"ok": True}), 200
+
+    app.add_url_rule(path, endpoint=endpoint, view_func=view, methods=["POST"])
 
 
 def build_membership_removal(payload) -> dict | None:
@@ -357,39 +393,20 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         socketio.emit("activity.created", activity, to=f"user:{user_id}", namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
-    @app.post(INBOX_PATH)
-    def broadcast_inbox():
-        """Something changed in a member's Inbox with no socket handler to announce it
-        (MIP-1627: a digest, a reminder or a report filed by a cron, an approved agent write,
-        a read flag flipped on another device): send `inbox.changed` to the member's `/v3`
-        user room. Facts only; the app re-reads the rows itself."""
-        if not signing_secret:
-            return jsonify({"error": "internal broadcast is not configured"}), 503
-
-        if (request.content_length or 0) > MAX_INBOX_BODY_BYTES:
-            return jsonify({"error": "body too large"}), 413
-        body = request.get_data(cache=True)
-        if len(body) > MAX_INBOX_BODY_BYTES:
-            return jsonify({"error": "body too large"}), 413
-
-        if not verify(
-            signing_secret,
-            request.headers.get(TIMESTAMP_HEADER),
-            request.headers.get(SIGNATURE_HEADER),
-            body,
-        ):
-            logger.warning("internal inbox push refused: bad or stale signature")
-            return jsonify({"error": "unauthorized"}), 401
-
-        pushed = build_inbox_push(request.get_json(silent=True))
-        if pushed is None:
-            return jsonify({"error": "invalid body"}), 400
-        user_id, team_id = pushed
-
-        socketio.emit(
-            "inbox.changed", {"teamId": team_id}, to=f"user:{user_id}", namespace=V3_NAMESPACE
-        )
-        return jsonify({"ok": True}), 200
+    # Something changed in a member's Inbox with no socket handler to announce it (MIP-1627: a
+    # digest, a reminder or a report filed by a cron, an approved agent write, a read flag flipped
+    # on another device): `inbox.changed` to the member's `/v3` user room. Facts only; the app
+    # re-reads the rows itself.
+    register_user_nudge(
+        app,
+        socketio,
+        signing_secret,
+        path=INBOX_PATH,
+        event="inbox.changed",
+        endpoint="broadcast_inbox",
+        label="inbox",
+        max_body_bytes=MAX_INBOX_BODY_BYTES,
+    )
 
     @app.post(MESSAGE_PATH)
     def broadcast_message():
@@ -452,35 +469,16 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         sockets = apply_membership_removal(socketio, removal)
         return jsonify({"ok": True, "sockets": sockets}), 200
 
-    @app.post(TODO_PATH)
-    def broadcast_todo():
-        """A member's to-dos changed with no socket handler to announce it (MIP-1626: a to-do
-        written over MCP, by the in-app agent or by another REST client): send `todo.changed` to
-        the OWNER's `/v3` user room, so every tab they have open re-reads its list. Facts only."""
-        if not signing_secret:
-            return jsonify({"error": "internal broadcast is not configured"}), 503
-
-        if (request.content_length or 0) > MAX_TODO_BODY_BYTES:
-            return jsonify({"error": "body too large"}), 413
-        body = request.get_data(cache=True)
-        if len(body) > MAX_TODO_BODY_BYTES:
-            return jsonify({"error": "body too large"}), 413
-
-        if not verify(
-            signing_secret,
-            request.headers.get(TIMESTAMP_HEADER),
-            request.headers.get(SIGNATURE_HEADER),
-            body,
-        ):
-            logger.warning("internal todo push refused: bad or stale signature")
-            return jsonify({"error": "unauthorized"}), 401
-
-        pushed = build_todo_push(request.get_json(silent=True))
-        if pushed is None:
-            return jsonify({"error": "invalid body"}), 400
-        user_id, team_id = pushed
-
-        socketio.emit(
-            "todo.changed", {"teamId": team_id}, to=f"user:{user_id}", namespace=V3_NAMESPACE
-        )
-        return jsonify({"ok": True}), 200
+    # A member's to-dos changed with no socket handler to announce it (MIP-1626: a to-do written
+    # over MCP, by the in-app agent or by another REST client): `todo.changed` to the OWNER's `/v3`
+    # user room, so every tab they have open re-reads its list. Facts only.
+    register_user_nudge(
+        app,
+        socketio,
+        signing_secret,
+        path=TODO_PATH,
+        event="todo.changed",
+        endpoint="broadcast_todo",
+        label="todo",
+        max_body_bytes=MAX_TODO_BODY_BYTES,
+    )
