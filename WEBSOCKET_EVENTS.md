@@ -76,6 +76,7 @@ Delivered only to one person, on every device they have open.
 | `flag.added` / `flag.removed`         | they flagged or cleared a message                            |
 | `flag.completed` / `flag.uncompleted` | they marked a flagged message done, or reopened it           |
 | `membership.removed`                  | an owner or editor removed them from a team, project or chat |
+| `todo.changed`                        | their to-do list changed outside the open page (MCP, the agent, another client) |
 
 **`membership.removed`** (MIP-1371) carries `{scope: "team" | "project" | "channel", teamId,
 projectIds: [int], channels: [{kind, id}]}`: what they lost. By the time it arrives the server has
