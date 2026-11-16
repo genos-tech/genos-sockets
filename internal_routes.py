@@ -107,6 +107,30 @@ def build_activity_push(payload) -> tuple[str, dict] | None:
     return user_id, activity
 
 
+INBOX_PATH = "/internal/broadcast/inbox"
+# A user id and a team id: nothing else rides on it.
+MAX_INBOX_BODY_BYTES = 1024
+
+
+def build_inbox_push(payload) -> tuple[str, str | None] | None:
+    """`(recipient user id, team id or None)` for a request body, or None if it is malformed.
+
+    `{"userId": str, "teamId"?: str}` (MIP-1627). It says only THAT the user's inbox changed,
+    never what is in it: an Inbox row can hold a request's text, a digest or a report, and this
+    route must not be a way to put content in front of a person. The app answers by running the
+    delta sync it already has, which re-reads the rows with the member's own token.
+    """
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("userId")
+    if not _is_text_id(user_id):
+        return None
+    team_id = payload.get("teamId")
+    if team_id is not None and not _is_text_id(team_id):
+        return None
+    return user_id, team_id
+
+
 MESSAGE_PATH = "/internal/broadcast/message"
 # One serialized message. A task card is a few KB (its blocks, mentions, metadata); 128 KB is far
 # above that and still bounded.
@@ -308,6 +332,40 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         user_id, activity = pushed
 
         socketio.emit("activity.created", activity, to=f"user:{user_id}", namespace=V3_NAMESPACE)
+        return jsonify({"ok": True}), 200
+
+    @app.post(INBOX_PATH)
+    def broadcast_inbox():
+        """Something changed in a member's Inbox with no socket handler to announce it
+        (MIP-1627: a digest, a reminder or a report filed by a cron, an approved agent write,
+        a read flag flipped on another device): send `inbox.changed` to the member's `/v3`
+        user room. Facts only; the app re-reads the rows itself."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_INBOX_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_INBOX_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal inbox push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_inbox_push(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        user_id, team_id = pushed
+
+        socketio.emit(
+            "inbox.changed", {"teamId": team_id}, to=f"user:{user_id}", namespace=V3_NAMESPACE
+        )
         return jsonify({"ok": True}), 200
 
     @app.post(MESSAGE_PATH)
