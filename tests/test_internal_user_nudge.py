@@ -35,10 +35,15 @@ from utils.internal_auth import SIGNATURE_HEADER, TIMESTAMP_HEADER, sign
 SECRET = "sockets-internal-test-secret"
 PUSH = {"userId": "u-1", "teamId": "t-1"}
 
-# path, event, label in the refusal log, size limit
+# path, event, label in the refusal log
 ROUTES = [
-    pytest.param(INBOX_PATH, "inbox.changed", "inbox", MAX_INBOX_BODY_BYTES, id="inbox"),
-    pytest.param(TODO_PATH, "todo.changed", "todo", MAX_TODO_BODY_BYTES, id="todo"),
+    pytest.param(INBOX_PATH, "inbox.changed", "inbox", id="inbox"),
+    pytest.param(TODO_PATH, "todo.changed", "todo", id="todo"),
+]
+# path, event, that route's size limit
+LIMITS = [
+    pytest.param(INBOX_PATH, "inbox.changed", MAX_INBOX_BODY_BYTES, id="inbox"),
+    pytest.param(TODO_PATH, "todo.changed", MAX_TODO_BODY_BYTES, id="todo"),
 ]
 
 
@@ -72,7 +77,9 @@ def stack():
 def refusals(monkeypatch):
     """The warnings the module logs, so a refusal's log line can be checked."""
     seen = []
-    monkeypatch.setattr(internal_routes.logger, "warning", lambda msg, *a, **k: seen.append(msg))
+    monkeypatch.setattr(
+        internal_routes.logger, "warning", lambda msg, *a, **k: seen.append(msg % a if a else msg)
+    )
     return seen
 
 
@@ -118,7 +125,6 @@ def test_the_helper_serves_any_path_and_event_to_one_user_room_only():
             endpoint="broadcast_example",
             label="example",
             max_body_bytes=256,
-            doc="An example nudge.",
         )
 
     app, http, tab_a, tab_b, other = _stack(register)
@@ -139,7 +145,7 @@ def test_the_helper_serves_any_path_and_event_to_one_user_room_only():
     big = {**PUSH, "pad": "x" * 300}
     assert _post(http, "/internal/broadcast/example", big).status_code == 413
     assert http.get("/internal/broadcast/example").status_code == 405
-    assert app.view_functions["broadcast_example"].__doc__ == "An example nudge."
+    assert "broadcast_example" in app.view_functions
 
 
 @pytest.mark.parametrize("secret", [None, ""])
@@ -155,7 +161,6 @@ def test_the_helper_with_no_secret_refuses_everything(secret):
         endpoint="n",
         label="n",
         max_body_bytes=1024,
-        doc="",
     )
     resp = app.test_client().post("/n", data=b"{}", headers={"Content-Type": "application/json"})
     assert resp.status_code == 503
@@ -165,9 +170,9 @@ def test_the_helper_with_no_secret_refuses_everything(secret):
 # --- both real routes refuse the same things the same way -----------------------------------
 
 
-@pytest.mark.parametrize("path,event,label,limit", ROUTES)
+@pytest.mark.parametrize("path,event,label", ROUTES)
 def test_a_bad_signature_is_a_401_that_sends_and_logs_per_route(
-    stack, refusals, path, event, label, limit
+    stack, refusals, path, event, label
 ):
     http, tab_a, _b, other = stack[1:]
     resp = _post(http, path, PUSH, secret="another-secret")
@@ -177,8 +182,8 @@ def test_a_bad_signature_is_a_401_that_sends_and_logs_per_route(
     assert refusals == [f"internal {label} push refused: bad or stale signature"]
 
 
-@pytest.mark.parametrize("path,event,label,limit", ROUTES)
-def test_a_missing_signature_header_is_a_401(stack, refusals, path, event, label, limit):
+@pytest.mark.parametrize("path,event,label", ROUTES)
+def test_a_missing_signature_header_is_a_401(stack, refusals, path, event, label):
     http, tab_a = stack[1], stack[2]
     body = json.dumps(PUSH).encode()
     resp = http.post(path, data=body, headers={"Content-Type": "application/json"})
@@ -187,7 +192,7 @@ def test_a_missing_signature_header_is_a_401(stack, refusals, path, event, label
     assert len(refusals) == 1
 
 
-@pytest.mark.parametrize("path,event,label,limit", ROUTES)
+@pytest.mark.parametrize("path,event,label", ROUTES)
 @pytest.mark.parametrize(
     "payload",
     [
@@ -206,7 +211,7 @@ def test_a_missing_signature_header_is_a_401(stack, refusals, path, event, label
     ],
 )
 def test_a_missing_field_or_wrong_type_id_is_the_same_400(
-    stack, refusals, path, event, label, limit, payload
+    stack, refusals, path, event, label, payload
 ):
     http, tab_a, _b, other = stack[1:]
     resp = _post(http, path, payload)
@@ -216,16 +221,16 @@ def test_a_missing_field_or_wrong_type_id_is_the_same_400(
     assert refusals == []  # a bad body is not an auth failure
 
 
-@pytest.mark.parametrize("path,event,label,limit", ROUTES)
-def test_a_body_that_is_not_json_is_a_400(stack, path, event, label, limit):
+@pytest.mark.parametrize("path,event,label", ROUTES)
+def test_a_body_that_is_not_json_is_a_400(stack, path, event, label):
     http, tab_a = stack[1], stack[2]
     resp = _post(http, path, None, raw=b"not json")
     assert (resp.status_code, resp.get_json()) == (400, {"error": "invalid body"})
     assert _received(tab_a, event) == []
 
 
-@pytest.mark.parametrize("path,event,label,limit", ROUTES)
-def test_the_size_limit_is_checked_before_the_signature(stack, refusals, path, event, label, limit):
+@pytest.mark.parametrize("path,event,limit", LIMITS)
+def test_the_size_limit_is_checked_before_the_signature(stack, refusals, path, event, limit):
     http, tab_a = stack[1], stack[2]
     big = {**PUSH, "pad": "x" * (limit + 10)}
     resp = _post(http, path, big, secret="another-secret")
@@ -234,8 +239,8 @@ def test_the_size_limit_is_checked_before_the_signature(stack, refusals, path, e
     assert refusals == []
 
 
-@pytest.mark.parametrize("path,event,label,limit", ROUTES)
-def test_a_signed_push_is_a_200_to_the_one_user_room(stack, path, event, label, limit):
+@pytest.mark.parametrize("path,event,label", ROUTES)
+def test_a_signed_push_is_a_200_to_the_one_user_room(stack, path, event, label):
     http, tab_a, tab_b, other = stack[1:]
     resp = _post(http, path, PUSH)
     assert (resp.status_code, resp.get_json()) == (200, {"ok": True})

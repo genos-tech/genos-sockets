@@ -176,7 +176,6 @@ def register_user_nudge(
     endpoint: str,
     label: str,
     max_body_bytes: int,
-    doc: str,
 ) -> None:
     """Add one signed `POST <path>` that emits `event` to ONE user's `/v3` room and nothing else.
 
@@ -213,7 +212,6 @@ def register_user_nudge(
         socketio.emit(event, {"teamId": team_id}, to=f"user:{user_id}", namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
-    view.__doc__ = doc
     app.add_url_rule(path, endpoint=endpoint, view_func=view, methods=["POST"])
 
 
@@ -395,6 +393,10 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         socketio.emit("activity.created", activity, to=f"user:{user_id}", namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
+    # Something changed in a member's Inbox with no socket handler to announce it (MIP-1627: a
+    # digest, a reminder or a report filed by a cron, an approved agent write, a read flag flipped
+    # on another device): `inbox.changed` to the member's `/v3` user room. Facts only; the app
+    # re-reads the rows itself.
     register_user_nudge(
         app,
         socketio,
@@ -404,10 +406,6 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         endpoint="broadcast_inbox",
         label="inbox",
         max_body_bytes=MAX_INBOX_BODY_BYTES,
-        doc="""Something changed in a member's Inbox with no socket handler to announce it
-        (MIP-1627: a digest, a reminder or a report filed by a cron, an approved agent write,
-        a read flag flipped on another device): send `inbox.changed` to the member's `/v3`
-        user room. Facts only; the app re-reads the rows itself.""",
     )
 
     @app.post(MESSAGE_PATH)
@@ -471,6 +469,9 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         sockets = apply_membership_removal(socketio, removal)
         return jsonify({"ok": True, "sockets": sockets}), 200
 
+    # A member's to-dos changed with no socket handler to announce it (MIP-1626: a to-do written
+    # over MCP, by the in-app agent or by another REST client): `todo.changed` to the OWNER's `/v3`
+    # user room, so every tab they have open re-reads its list. Facts only.
     register_user_nudge(
         app,
         socketio,
@@ -480,7 +481,4 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         endpoint="broadcast_todo",
         label="todo",
         max_body_bytes=MAX_TODO_BODY_BYTES,
-        doc="""A member's to-dos changed with no socket handler to announce it (MIP-1626: a to-do
-        written over MCP, by the in-app agent or by another REST client): send `todo.changed` to
-        the OWNER's `/v3` user room, so every tab they have open re-reads its list. Facts only.""",
     )
