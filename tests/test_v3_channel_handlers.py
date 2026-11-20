@@ -493,6 +493,34 @@ class ChannelMemberAddTests(unittest.TestCase):
 
     @patch("socketio_events_v3.connect_handlers.django_call")
     @patch("socketio_events_v3.channel_handlers.django_call")
+    def test_add_tells_genos_api_it_announces_each_added_person_itself(
+        self, mock_call, mock_connect
+    ):
+        """MIP-1722: genos-api announces an add made by any other caller, so this handler's add
+        (which sends `channel.created` to each added person itself) must say so, or they would be
+        told twice. Only the add POST carries it, not the detail GET."""
+        mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
+        mock_call.return_value = {
+            "members": [{"userId": "u2"}],
+            "channel": {"id": "c-1", "kind": 2},
+        }
+        client = v3_connect(self.sio, self.app)
+
+        client.emit(
+            "channel.member.add",
+            {"channel_id": "c-1", "user_ids": ["u2"], "correlation_id": "ma-3"},
+            namespace="/v3",
+            callback=True,
+        )
+        post_call = mock_call.call_args_list[0]
+        self.assertEqual(post_call.kwargs["url"], "api/v3/channels/c-1/members/")
+        self.assertEqual(post_call.kwargs["extra_headers"], {"X-Genos-Relay": "sockets"})
+        for later in mock_call.call_args_list[1:]:
+            self.assertNotIn("extra_headers", later.kwargs)
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.channel_handlers.django_call")
     def test_post_forwards_only_user_ids(self, mock_call, mock_connect):
         mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
         mock_call.return_value = {
@@ -786,6 +814,34 @@ class ChannelJoinTests(unittest.TestCase):
 
         # Joiner's session auto-joins the channel room.
         mock_join.assert_called_once_with("channel:2:c-1")
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.channel_handlers.join_room")
+    @patch("socketio_events_v3.channel_handlers.emit")
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.channel_handlers.django_call")
+    def test_join_tells_genos_api_it_announces_the_joiner_itself(
+        self, mock_call, mock_connect, mock_emit, mock_join
+    ):
+        """MIP-1722: the join POST carries the relay marker, so genos-api does not announce the
+        joiner a second time (this handler sends `channel.created` to their user room)."""
+        mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
+        mock_call.return_value = {
+            "channel": {"id": "c-1", "kind": 2},
+            "member": {"userId": "u1"},
+        }
+        client = v3_connect(self.sio, self.app)
+
+        client.emit(
+            "channel.join",
+            {"channel_id": "c-1", "correlation_id": "jn-3"},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertEqual(len(mock_call.call_args_list), 1)
+        post_call = mock_call.call_args_list[0]
+        self.assertEqual(post_call.kwargs["url"], "api/v3/channels/c-1/join/")
+        self.assertEqual(post_call.kwargs["extra_headers"], {"X-Genos-Relay": "sockets"})
         client.disconnect(namespace="/v3")
 
     @patch("socketio_events_v3.channel_handlers.join_room")
