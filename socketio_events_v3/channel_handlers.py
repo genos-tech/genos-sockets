@@ -252,6 +252,10 @@ def register_channel_events(socketio, namespace):
             method=post,
             url=f"api/v3/channels/{channel_id}/members/",
             data={"user_ids": user_ids},
+            # This handler announces each added person itself (`channel.created`, below), so
+            # say so: genos-api announces an add made by any OTHER caller (MIP-1722) and must
+            # not announce this one a second time.
+            extra_headers={RELAY_HEADER: RELAY_VALUE},
         )
         added = result.get("members", []) if isinstance(result, dict) else []
 
@@ -345,6 +349,9 @@ def register_channel_events(socketio, namespace):
             method=post,
             url=f"api/v3/channels/{channel_id}/join/",
             data={},
+            # This handler announces the joiner's tabs itself (`channel.created`, below): see
+            # `channel.member.add` and MIP-1722.
+            extra_headers={RELAY_HEADER: RELAY_VALUE},
         )
         channel = result.get("channel") if isinstance(result, dict) else None
         member = result.get("member") if isinstance(result, dict) else None
