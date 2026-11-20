@@ -46,7 +46,15 @@ from socketio_events_v3._helpers import (
     room_for_user,
     with_ack,
 )
-from socketio_events_v3._http import delete, django_call, get, patch, post
+from socketio_events_v3._http import (
+    RELAY_HEADER,
+    RELAY_VALUE,
+    delete,
+    django_call,
+    get,
+    patch,
+    post,
+)
 
 
 def register_channel_events(socketio, namespace):
@@ -96,6 +104,10 @@ def register_channel_events(socketio, namespace):
             method=post,
             url="api/v3/channels/",
             data=body,
+            # This handler announces the new chat itself (`channel.created`, below), so say so:
+            # genos-api announces a chat made by any OTHER caller (MIP-1719) and must not
+            # announce this one a second time.
+            extra_headers={RELAY_HEADER: RELAY_VALUE},
         )
         channel = result.get("channel") if isinstance(result, dict) else None
         if not channel:

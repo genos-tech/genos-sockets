@@ -48,6 +48,7 @@ Event taxonomy:
     reaction.removed        -> {messageId, channelId, channelKind, userId, emoji}
     read.advanced           -> ReadCursorSerializer                  (user:{user_id} only)
     channel.created         -> <ChannelSerializer>                   (user:{user_id} only)
+    channel.appeared        -> {teamId, channelId, kind}             (user:{user_id} only; from genos-api, MIP-1719)
     channel.updated         -> <ChannelSerializer>                   (channel:{kind}:{id})
     channel.member_added    -> {channelId, channelKind, member}      (channel:{kind}:{id})
     channel.member_removed  -> {channelId, channelKind, userId}      (channel:{kind}:{id} + user:{user_id})

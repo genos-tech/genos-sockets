@@ -77,12 +77,20 @@ Delivered only to one person, on every device they have open.
 | `flag.completed` / `flag.uncompleted` | they marked a flagged message done, or reopened it           |
 | `membership.removed`                  | an owner or editor removed them from a team, project or chat |
 | `todo.changed`                        | their to-do list changed outside the open page (MCP, the agent, another client) |
+| `channel.appeared`                    | a chat became visible to them without a `channel.created` (a restored group, a group made over REST) |
 
 **`membership.removed`** (MIP-1371) carries `{scope: "team" | "project" | "channel", teamId,
 projectIds: [int], channels: [{kind, id}]}`: what they lost. By the time it arrives the server has
 already taken their open sockets out of those rooms (the `/internal/membership/removed` route,
 called by genos-api after the removal commits), so they stop receiving it; the event is for the
 app to update its lists. It is sent to this room only, so nobody else hears of it.
+
+**`channel.appeared`** (MIP-1719) carries `{teamId, channelId, kind}` and nothing else: no title,
+no member list, no message. It means "a chat is now visible to you; re-read your chat list", and the
+app answers with `channelService.refreshChannels()`, so what it may see is still decided by
+genos-api. It is the mirror of `membership.removed` for a chat that went, sent by the
+`/internal/broadcast/channel` route after genos-api commits, to this room only. It is NOT sent for
+a chat made through the app's own `channel.create` (that broadcasts `channel.created`).
 
 **`activity.created` is per-recipient.** One event per person notified,
 each into their own room. This is why it is a realtime event and

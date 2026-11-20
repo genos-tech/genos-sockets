@@ -124,6 +124,30 @@ class TestDjangoCallEmptyBodies(unittest.TestCase):
         resp.json.assert_not_called()
 
 
+class TestDjangoCallExtraHeaders(unittest.TestCase):
+    """`extra_headers` (MIP-1719): the relay marker rides next to the auth headers and cannot
+    replace them; a call that passes none sends exactly what it always did."""
+
+    def _sent_headers(self, **kwargs):
+        resp = _make_response(ok=True, status_code=200, content=b'{"a":1}', json_value={"a": 1})
+        with mock.patch.object(_http, "_session") as sess:
+            sess.request.return_value = resp
+            _http.django_call("tok", _http.post, "api/v3/channels/", data={"x": 1}, **kwargs)
+        return sess.request.call_args.kwargs["headers"]
+
+    def test_a_call_with_none_sends_only_the_usual_headers(self):
+        self.assertEqual(
+            self._sent_headers(),
+            {"Authorization": "Bearer tok", "Content-Type": "application/json"},
+        )
+
+    def test_the_relay_marker_is_sent_with_the_usual_headers(self):
+        headers = self._sent_headers(extra_headers={_http.RELAY_HEADER: _http.RELAY_VALUE})
+        self.assertEqual(headers["X-Genos-Relay"], "sockets")
+        self.assertEqual(headers["Authorization"], "Bearer tok")
+        self.assertEqual(headers["Content-Type"], "application/json")
+
+
 class TestDjangoCall2xxBodies(unittest.TestCase):
     """2xx-with-body branches: parse, non-JSON, and the sole-error shape."""
 

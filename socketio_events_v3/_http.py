@@ -44,6 +44,13 @@ DJANGO_HOST = _derive_django_host()
 _session = requests.Session()
 DEFAULT_TIMEOUT = (3, 10)
 
+# Sent on a call whose result THIS service announces to the room itself (MIP-1719): it tells
+# genos-api not to announce the same thing a second time. Not a credential, and not trusted for
+# anything else: a client that sets it on a plain REST call only silences the live notice of
+# its OWN write.
+RELAY_HEADER = "X-Genos-Relay"
+RELAY_VALUE = "sockets"
+
 
 def django_call(
     access_token,
@@ -51,6 +58,7 @@ def django_call(
     url,
     data=None,
     queries=None,
+    extra_headers=None,
 ):
     """Make an HTTP call to Django and return its parsed JSON body.
 
@@ -65,6 +73,7 @@ def django_call(
                     Leading slash is fine, will be stripped.
       data:         optional JSON body.
       queries:      optional dict for the querystring.
+      extra_headers: optional dict of additional request headers.
 
     Returns:
       Parsed JSON body (dict or list).
@@ -76,6 +85,7 @@ def django_call(
             access_token if access_token.startswith("Bearer ") else f"Bearer {access_token}"
         ),
         "Content-Type": "application/json",
+        **(extra_headers or {}),
     }
 
     # We dispatch by HTTP verb string rather than the legacy `methodType`
