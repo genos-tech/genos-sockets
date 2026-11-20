@@ -88,6 +88,23 @@ chat's messages until their browser reconnected.
   lists. Same auth as above; `413` over 64 KB. A person who is not connected is a `200`
   with `"sockets": 0`.
 
+`POST /internal/broadcast/channel` (MIP-1719) tells a person's open apps that a chat APPEARED for
+them: a group its owner restored, a group made over REST. The app's own `channel.created` is
+emitted by the `channel.create` handler for a chat made in the app, and a delete already reaches
+every member (`/internal/membership/removed`), but nothing announced the undo or a chat made by
+another client, so it showed up only at the next chat-list refresh. genos-api calls this after the
+write commits, once per member.
+
+- Body: `{"userId", "teamId", "channelId", "kind": 1-4}`, nothing else (max 1 KB). It sends
+  `channel.appeared` with `{teamId, channelId, kind}` to that person's `user:<userId>` room on
+  `/v3`, so every tab of THAT person hears it and nobody else does. No title, member list or
+  message is relayed; the app re-reads its chat list with its own token, so what it may see is
+  still decided by genos-api. Same auth as above; `413` over 1 KB. A person who is not connected
+  is a `200` with `"sockets": 0`.
+- The `channel.create` socket handler sends `X-Genos-Relay: sockets` on its create call to
+  genos-api, which tells it that this service announces that chat itself (`channel.created`) and
+  must not be told again. Deploy this service BEFORE genos-api: an older one sends no such header.
+
 ## Running locally
 
 ```bash

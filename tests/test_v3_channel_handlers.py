@@ -104,6 +104,29 @@ class ChannelCreateTests(unittest.TestCase):
 
     @patch("socketio_events_v3.connect_handlers.django_call")
     @patch("socketio_events_v3.channel_handlers.django_call")
+    def test_create_tells_genos_api_it_announces_the_chat_itself(self, mock_call, mock_connect):
+        """MIP-1719: genos-api announces a chat made by any other caller, so this handler's
+        create (which broadcasts `channel.created` itself) must say so, or it would be
+        announced twice. Only the create POST carries it."""
+        mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
+        mock_call.return_value = {"channel": {"id": "c-9", "kind": 2}, "members": []}
+        client = v3_connect(self.sio, self.app)
+
+        client.emit(
+            "channel.create",
+            {"kind": 2, "team_id": "t1", "title": "Squad", "correlation_id": "cc-3"},
+            namespace="/v3",
+            callback=True,
+        )
+        post_call = mock_call.call_args_list[0]
+        self.assertEqual(post_call.kwargs["url"], "api/v3/channels/")
+        self.assertEqual(post_call.kwargs["extra_headers"], {"X-Genos-Relay": "sockets"})
+        for later in mock_call.call_args_list[1:]:
+            self.assertNotIn("extra_headers", later.kwargs)
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.channel_handlers.django_call")
     def test_create_passes_payload_through_minus_correlation_id(self, mock_call, mock_connect):
         mock_connect.side_effect = connect_dispatch(channels=CONNECT_CHANNELS)
         mock_call.return_value = {"channel": {"id": "c-9", "kind": 2}, "members": []}

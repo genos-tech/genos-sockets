@@ -256,6 +256,33 @@ def build_membership_removal(payload) -> dict | None:
     }
 
 
+CHANNEL_APPEARED_PATH = "/internal/broadcast/channel"
+# Four ids and a kind: a few hundred bytes. Anything bigger is not from genos-api.
+MAX_CHANNEL_APPEARED_BODY_BYTES = 1024
+
+
+def build_channel_appeared(payload) -> dict | None:
+    """`{"userId", "teamId", "channelId", "kind"}` for a request body, or None if it is
+    malformed (MIP-1719).
+
+    Facts only, and never content: no title, no member list, no message. It says THAT a chat
+    became visible to this person (a restored group, a group made over REST), not what it is;
+    the app answers by re-reading its own chat list with its own token, so what it may see is
+    still decided by genos-api. `kind` is a chat kind, 1-4 (DM, GM, PM, MDM).
+    """
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("userId")
+    team_id = payload.get("teamId")
+    channel_id = payload.get("channelId")
+    kind = payload.get("kind")
+    if not (_is_text_id(user_id) and _is_text_id(team_id) and _is_text_id(channel_id)):
+        return None
+    if not (isinstance(kind, int) and not isinstance(kind, bool) and 1 <= kind <= 4):
+        return None
+    return {"userId": user_id, "teamId": team_id, "channelId": channel_id, "kind": kind}
+
+
 def build_message_push(payload) -> tuple[str, str, dict] | None:
     """`(event name, room, message)` for a request body, or None if it is malformed (MIP-1459).
 
@@ -467,6 +494,47 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
             return jsonify({"error": "invalid body"}), 400
 
         sockets = apply_membership_removal(socketio, removal)
+        return jsonify({"ok": True, "sockets": sockets}), 200
+
+    @app.post(CHANNEL_APPEARED_PATH)
+    def broadcast_channel_appeared():
+        """A chat became visible to one person with no socket handler to announce it (MIP-1719:
+        a group restored by its owner, a group made over REST): send `channel.appeared` to that
+        person's `/v3` user room so every tab of theirs re-reads its chat list. The mirror of
+        `/internal/membership/removed`, which tells the app a chat went; genos-api sends one
+        post per member. A person who is not connected is a `200` with `"sockets": 0`."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_CHANNEL_APPEARED_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_CHANNEL_APPEARED_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal channel push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        appeared = build_channel_appeared(request.get_json(silent=True))
+        if appeared is None:
+            return jsonify({"error": "invalid body"}), 400
+
+        from socketio_events_v3._helpers import room_for_user
+
+        room = room_for_user(appeared["userId"])
+        sockets = len(list(socketio.server.manager.get_participants(V3_NAMESPACE, room)))
+        notice = {
+            "teamId": appeared["teamId"],
+            "channelId": appeared["channelId"],
+            "kind": appeared["kind"],
+        }
+        socketio.emit("channel.appeared", notice, to=room, namespace=V3_NAMESPACE)
         return jsonify({"ok": True, "sockets": sockets}), 200
 
     # A member's to-dos changed with no socket handler to announce it (MIP-1626: a to-do written
