@@ -146,7 +146,7 @@ def register_members_added_notice_events(socketio):
 
         logger.info(
             f"members_added_notice: user={request.args.get('userId')} "
-            f"kind={target_kind} target={target_name} receivers={len(receiver_ids)}"
+            f"kind={target_kind} target={target_id} receivers={len(receiver_ids)}"
         )
 
         if target_kind not in _TARGET_LABELS:
