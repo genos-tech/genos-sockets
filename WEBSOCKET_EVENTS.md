@@ -55,6 +55,7 @@ Delivered to everyone in the conversation.
 | `message.created`             | a message is posted                                                                                    |
 | `message.updated`             | a message is edited                                                                                    |
 | `message.deleted`             | a message is tombstoned (soft delete — the row stays)                                                  |
+| `messages.deleted`            | several messages of one chat were force-deleted at once (ids only: `channelId`, `channelKind`, `messageIds`; sent by genos-api through `/internal/broadcast/messages-deleted`) |
 | `message.reply_count_changed` | a thread gains or loses a reply                                                                        |
 | `reaction.added`              | a reaction is added                                                                                    |
 | `reaction.removed`            | a reaction is removed                                                                                  |

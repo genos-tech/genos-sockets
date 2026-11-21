@@ -127,6 +127,11 @@ SCOPES = ("team", "project", "channel")
 V2_NAMESPACE = "/"
 V3_NAMESPACE = "/v3"
 
+MESSAGES_DELETED_PATH = "/internal/broadcast/messages-deleted"
+# One batch of "Delete all my messages" is 200 ids; 500 ids of 36 characters is ~20 KB.
+MAX_MESSAGES_DELETED = 500
+MAX_MESSAGES_DELETED_BODY_BYTES = 32768
+
 
 def _is_text_id(value, *, limit: int = 64) -> bool:
     """A short id made of letters, digits and dashes (a UUID, or a channel id)."""
@@ -313,6 +318,36 @@ def build_message_push(payload) -> tuple[str, str, dict] | None:
     )
 
 
+def build_messages_deleted(payload) -> tuple[str, str, dict] | None:
+    """`(event name, room, data)` for a request body, or None if it is malformed (MIP-1951).
+
+    `{"channelId": str, "channelKind": 1-4, "messageIds": [str, ...]}`: some messages of one chat
+    were force-deleted. The event carries ids only, never text; the client blanks those rows it
+    holds. The room comes from the channel fields, and only those three are relayed.
+    """
+    from socketio_events_v3._helpers import room_for_channel
+
+    if not isinstance(payload, dict):
+        return None
+    channel_id = payload.get("channelId")
+    kind = payload.get("channelKind")
+    ids = payload.get("messageIds")
+    if not _is_text_id(channel_id):
+        return None
+    if not (isinstance(kind, int) and not isinstance(kind, bool) and 1 <= kind <= 4):
+        return None
+    if not isinstance(ids, list) or not ids or len(ids) > MAX_MESSAGES_DELETED:
+        return None
+    if not all(_is_text_id(i) for i in ids):
+        return None
+    unique = list(dict.fromkeys(ids))
+    return (
+        "messages.deleted",
+        room_for_channel(kind, channel_id),
+        {"channelId": channel_id, "channelKind": kind, "messageIds": unique},
+    )
+
+
 def rooms_to_leave(removal: dict) -> dict[str, list[str]]:
     """{namespace: rooms} the removed person's sockets must leave."""
     from socketio_events.connect_handlers import project_room
@@ -465,6 +500,37 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         event, room, message = pushed
 
         socketio.emit(event, message, to=room, namespace=V3_NAMESPACE)
+        return jsonify({"ok": True}), 200
+
+    @app.post(MESSAGES_DELETED_PATH)
+    def broadcast_messages_deleted():
+        """Messages of one chat were force-deleted (MIP-1951, "Delete all my messages"): send
+        `messages.deleted` (ids only) to the channel's `/v3` room, so open chats blank those rows
+        now. One post per batch instead of one `message.updated` per message."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_MESSAGES_DELETED_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_MESSAGES_DELETED_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal messages-deleted push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_messages_deleted(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        event, room, data = pushed
+
+        socketio.emit(event, data, to=room, namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
     @app.post(MEMBERSHIP_REMOVED_PATH)
