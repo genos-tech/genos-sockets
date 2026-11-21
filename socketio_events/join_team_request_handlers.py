@@ -17,7 +17,7 @@ def register_join_team_request_events(socketio):
     @socketio.on("join_team_request")
     def handle_join_team_request(data):
         logger.info(
-            f"join_team_request: user={request.args.get('userId')} team={data.get('joiningTeamName')}"
+            f"join_team_request: user={request.args.get('userId')} team={data.get('joiningTeamId')}"
         )
 
         connected_user_id = request.args.get("userId")

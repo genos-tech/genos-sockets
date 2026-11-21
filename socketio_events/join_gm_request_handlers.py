@@ -17,7 +17,7 @@ def register_join_gm_request_events(socketio):
     @socketio.on("join_gm_request")
     def handle_join_gm_request(data):
         logger.info(
-            f"join_gm_request: user={request.args.get('userId')} gm={data.get('joiningGMName')}"
+            f"join_gm_request: user={request.args.get('userId')} gm={data.get('joiningGMId')}"
         )
 
         connected_user_team_id = request.args.get("teamId")
