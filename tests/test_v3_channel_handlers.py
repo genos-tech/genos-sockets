@@ -308,6 +308,7 @@ class ChannelUpdateTests(unittest.TestCase):
                 "channel_id": "c-1",
                 "channel_kind": 2,
                 "title": "T",
+                "description": "A topic",
                 "profile_image_url": "http://img",
                 "is_private": True,
                 "owner_user_id": "u2",
@@ -325,6 +326,7 @@ class ChannelUpdateTests(unittest.TestCase):
             patch_call.kwargs["data"],
             {
                 "title": "T",
+                "description": "A topic",
                 "profile_image_url": "http://img",
                 "is_private": True,
                 "owner_user_id": "u2",

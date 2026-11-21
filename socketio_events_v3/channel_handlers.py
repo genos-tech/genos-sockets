@@ -153,7 +153,7 @@ def register_channel_events(socketio, namespace):
     def handle_channel_update(payload):
         """PATCH /api/v3/channels/{id}/ proxy.
 
-        Payload: {channel_id, channel_kind, title?, profile_image_url?,
+        Payload: {channel_id, channel_kind, title?, description?, profile_image_url?,
                   is_private?, owner_user_id?, correlation_id?}.
 
         `channel_kind` is passed by the client (cheaper than a follow-up
@@ -185,7 +185,7 @@ def register_channel_events(socketio, namespace):
         # Forward only the whitelisted fields to Django — defense against
         # a misbehaving client trying to set arbitrary attrs.
         patch_body = {}
-        for k in ("title", "profile_image_url", "is_private", "owner_user_id"):
+        for k in ("title", "description", "profile_image_url", "is_private", "owner_user_id"):
             if k in payload:
                 patch_body[k] = payload[k]
 
