@@ -10,7 +10,7 @@ from utils.mention_handler import resolve_groups
 
 logger = CustomLogger.setup_logger()
 
-# Task-body mentions get their own `chat_type` (5) so the `ActivityFact.activity_id`
+# Task-body mentions get their own `chat_type` (5) so the the v3 `Activity` activity_id
 # string PK can't collide with task-comment / MDM rows that previously also
 # packed themselves under `1-4-...`. See activity_views docstring for the full
 # `chat_type` → surface map.
@@ -38,7 +38,7 @@ def register_task_body_mention_events(socketio):
 
         # New contract (post-1A/1B): the frontend sends three lists.
         # `newly_*` is the delta driving real-time per-user toasts;
-        # `all_*` is written to the ActivityFact row so prior recipients
+        # `all_*` is written to the v3 `Activity` row so prior recipients
         # keep their feed entry across edits; `removed_*` flips the
         # write into a DELETE when the body has zero mentions left.
         #

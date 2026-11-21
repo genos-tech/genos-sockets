@@ -10,7 +10,7 @@ from utils.mention_handler import resolve_groups
 
 logger = CustomLogger.setup_logger()
 
-# Per-note-type `chat_type` namespaces on `ActivityFact.activity_id`.
+# Per-note-type `chat_type` namespaces on the v3 `Activity` activity_id.
 # These do NOT appear in any user-facing chat_type column; they exist
 # only so personal/task/chat note mentions don't collide with each other
 # on the PK string. See activity_views.py docstring for the full map.
@@ -80,7 +80,7 @@ def register_note_mention_events(socketio):
 
         # Task notes carry their parent project/task FK in the socket
         # payload (the frontend reads them off `TaskNoteProps`). Forward
-        # them so the ActivityFact row gets populated — that's what lets
+        # them so the v3 `Activity` row gets populated — that's what lets
         # `ActivityTypeChips` render the task-id chip on the feed item
         # without an extra round-trip. Personal / chat notes have no
         # such parent so we leave them unset.

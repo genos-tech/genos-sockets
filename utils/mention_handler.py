@@ -11,7 +11,7 @@ class extractMentions:
       - `user_ids`  — direct @user mentions (`type == "mention"`)
       - `group_ids` — @group mentions (`type == "mentionGroup"`)
 
-    Direct user mentions land as `MentionFact` rows immediately. Group
+    Direct user mentions land as mention rows immediately. Group
     mentions are expanded to their members via the Django resolve
     endpoint before being written, so the on-disk shape stays one row
     per user (no schema change). See `resolve_groups` below.
