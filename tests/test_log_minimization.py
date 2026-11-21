@@ -166,7 +166,14 @@ class NoClientAddressIsRead(unittest.TestCase):
 
     def _sources(self):
         for folder, dirs, files in os.walk(ROOT):
-            dirs[:] = [d for d in dirs if d not in {"tests", "__pycache__", ".git", "node_modules"}]
+            # Our own code only: not the tests, and not a virtualenv (CI's `.venv` sits in
+            # the repo root) or any other dot-directory.
+            dirs[:] = [
+                d
+                for d in dirs
+                if d not in {"tests", "__pycache__", "venv", "env", "node_modules"}
+                and not d.startswith(".")
+            ]
             for name in files:
                 if name.endswith(".py"):
                     yield os.path.join(folder, name)
