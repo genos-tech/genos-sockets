@@ -185,7 +185,14 @@ def register_channel_events(socketio, namespace):
         # Forward only the whitelisted fields to Django — defense against
         # a misbehaving client trying to set arbitrary attrs.
         patch_body = {}
-        for k in ("title", "description", "profile_image_url", "is_private", "owner_user_id"):
+        for k in (
+            "title",
+            "description",
+            "profile_image_url",
+            "is_private",
+            "is_hidden",
+            "owner_user_id",
+        ):
             if k in payload:
                 patch_body[k] = payload[k]
 

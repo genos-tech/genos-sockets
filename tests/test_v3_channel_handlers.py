@@ -311,6 +311,7 @@ class ChannelUpdateTests(unittest.TestCase):
                 "description": "A topic",
                 "profile_image_url": "http://img",
                 "is_private": True,
+                "is_hidden": True,
                 "owner_user_id": "u2",
                 # Junk + routing fields that must NOT reach the PATCH body.
                 "evil": "drop me",
@@ -329,6 +330,7 @@ class ChannelUpdateTests(unittest.TestCase):
                 "description": "A topic",
                 "profile_image_url": "http://img",
                 "is_private": True,
+                "is_hidden": True,
                 "owner_user_id": "u2",
             },
         )
