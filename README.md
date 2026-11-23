@@ -95,6 +95,13 @@ chat's messages until their browser reconnected.
   lists. Same auth as above; `413` over 64 KB. A person who is not connected is a `200`
   with `"sockets": 0`.
 
+`POST /internal/user/disconnect` (MIP-2241) closes every open socket of a person (both
+namespaces) when their credentials end: password reset, deactivation, account deletion or an
+operator cutoff. The token is only checked at connect, so a stolen session kept receiving
+pushes until it dropped. Body: `{"userId"}`, nothing else (max 1 KB). Same auth as above; `413`
+over 1 KB; a person who is not connected is a `200` with `"sockets": 0`. Deploy this BEFORE the
+genos-api change that calls it (an older sockets answers 404, which genos-api only logs).
+
 `POST /internal/broadcast/channel` (MIP-1719) tells a person's open apps that a chat APPEARED for
 them: a group its owner restored, a group made over REST. The app's own `channel.created` is
 emitted by the `channel.create` handler for a chat made in the app, and a delete already reaches

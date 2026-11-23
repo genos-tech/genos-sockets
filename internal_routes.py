@@ -124,6 +124,9 @@ MEMBERSHIP_REMOVED_PATH = "/internal/membership/removed"
 MAX_MEMBERSHIP_BODY_BYTES = 65536
 MAX_ROOMS = 500
 SCOPES = ("team", "project", "channel")
+# A person's credentials ended (MIP-2241): `{"userId"}` and nothing else.
+USER_DISCONNECT_PATH = "/internal/user/disconnect"
+MAX_USER_DISCONNECT_BODY_BYTES = 1024
 V2_NAMESPACE = "/"
 V3_NAMESPACE = "/v3"
 
@@ -391,6 +394,33 @@ def apply_membership_removal(socketio, removal: dict) -> int:
     return sockets
 
 
+def build_user_disconnect(payload) -> str | None:
+    """The user id from `{"userId"}`, or None for anything else (extra keys included)."""
+    if not isinstance(payload, dict) or set(payload) != {"userId"}:
+        return None
+    user_id = payload["userId"]
+    return user_id if _is_text_id(user_id) else None
+
+
+def apply_user_disconnect(socketio, user_id: str) -> int:
+    """Close every open socket of the person, on both namespaces. Returns how many.
+
+    Found in their own rooms (`<userId>` on `/`, `user:<userId>` on `/v3`), which every
+    connection joins on connect. The token is only checked at connect, so without this a
+    stolen session kept receiving pushes after a password reset or an operator cutoff.
+    """
+    from socketio_events_v3._helpers import room_for_user
+
+    user_rooms = {V2_NAMESPACE: user_id, V3_NAMESPACE: room_for_user(user_id)}
+    manager = socketio.server.manager
+    closed = 0
+    for namespace, room in user_rooms.items():
+        for sid, _eio in list(manager.get_participants(namespace, room)):
+            socketio.server.disconnect(sid, namespace=namespace)
+            closed += 1
+    return closed
+
+
 def register_internal_routes(app, socketio, secret: str | None = None) -> None:
     """Add `/internal/*` to `app`. `secret` defaults to `SOCKETS_INTERNAL_SECRET`."""
     signing_secret = Config.SOCKETS_INTERNAL_SECRET if secret is None else secret
@@ -560,6 +590,34 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
             return jsonify({"error": "invalid body"}), 400
 
         sockets = apply_membership_removal(socketio, removal)
+        return jsonify({"ok": True, "sockets": sockets}), 200
+
+    @app.post(USER_DISCONNECT_PATH)
+    def user_disconnect():
+        """A person's credentials ended (MIP-2241): close their open sockets now."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_USER_DISCONNECT_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_USER_DISCONNECT_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal user disconnect refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        user_id = build_user_disconnect(request.get_json(silent=True))
+        if user_id is None:
+            return jsonify({"error": "invalid body"}), 400
+
+        sockets = apply_user_disconnect(socketio, user_id)
         return jsonify({"ok": True, "sockets": sockets}), 200
 
     @app.post(CHANNEL_APPEARED_PATH)
