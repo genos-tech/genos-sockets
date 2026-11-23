@@ -12,6 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.inbox_sender import sender_fields
 from utils.verified_identity import resolve_verified_user
 
 logger = CustomLogger.setup_logger()
@@ -247,6 +248,7 @@ def register_members_added_notice_events(socketio):
                     "itemType": notice_response["data"]["itemType"],
                     "isRead": notice_response["data"]["isRead"],
                     "tsSent": notice_response["data"]["tsSent"],
+                    **sender_fields(notice_response["data"]),
                     # The client stores this payload verbatim, so anything
                     # omitted here is missing from the live card until a full
                     # refetch. Falls back to what we sent, so the notice still
