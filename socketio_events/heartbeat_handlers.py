@@ -7,6 +7,7 @@ from flask import request
 from flask_socketio import send
 
 from django_request_handlers.main_handler import cached_get, describe_response, drop_cached
+from utils import flood_limits
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
 
@@ -35,6 +36,8 @@ _PRESENCE_STRINGS = {
 def register_heartbeat_events(socketio):
     @socketio.on("heartbeat")
     def handle_heartbeat(data):
+        if not flood_limits.allow_event(request.sid, "/", "heartbeat"):
+            return
         connected_user_id = request.args.get("userId")
         access_token = request.headers.get("Authorization")
 
