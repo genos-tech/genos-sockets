@@ -12,6 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.inbox_sender import sender_fields
 
 logger = CustomLogger.setup_logger()
 
@@ -136,6 +137,7 @@ def register_approve_join_gm_request_events(socketio):
                     "itemType": approved_msg_response["data"]["itemType"],
                     "isRead": approved_msg_response["data"]["isRead"],
                     "tsSent": approved_msg_response["data"]["tsSent"],
+                    **sender_fields(approved_msg_response["data"]),
                     # The client stores this payload verbatim, so anything
                     # omitted here is missing from the live card until a full
                     # refetch. Falls back to what we sent, so the notice still
@@ -176,10 +178,9 @@ def register_approve_join_gm_request_events(socketio):
                     "itemBody": request_handled_msg_response["item_body"],
                     "itemType": request_handled_msg_response["item_type"],
                     "isRead": request_handled_msg_response["is_read"],
-                    "requestStatus": request_handled_msg_response.get(
-                        "request_status", "approved"
-                    ),
+                    "requestStatus": request_handled_msg_response.get("request_status", "approved"),
                     "tsSent": request_handled_msg_response["ts_created_at"],
+                    **sender_fields(request_handled_msg_response, person_key="senderProfile"),
                 },
                 "receiver": connected_user_id,
             }

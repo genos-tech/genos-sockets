@@ -12,6 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.inbox_sender import sender_fields
 
 logger = CustomLogger.setup_logger()
 
@@ -166,6 +167,7 @@ def register_approve_note_access_request_events(socketio):
                 "itemType": approved_msg_response["data"]["itemType"],
                 "isRead": approved_msg_response["data"]["isRead"],
                 "tsSent": approved_msg_response["data"]["tsSent"],
+                **sender_fields(approved_msg_response["data"]),
             },
             "receiver": grant_response["attendee"],
         }
@@ -195,6 +197,7 @@ def register_approve_note_access_request_events(socketio):
                 "isRead": request_handled_msg_response["is_read"],
                 "requestStatus": request_handled_msg_response.get("request_status", "approved"),
                 "tsSent": request_handled_msg_response["ts_created_at"],
+                **sender_fields(request_handled_msg_response, person_key="senderProfile"),
             },
             "receiver": connected_user_id,
         }
