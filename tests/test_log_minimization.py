@@ -178,13 +178,32 @@ class NoClientAddressIsRead(unittest.TestCase):
                 if name.endswith(".py"):
                     yield os.path.join(folder, name)
 
+    # The one reader (MIP-2233): the per-address connection cap needs the address in memory
+    # for the life of a socket. `test_flood_limits_never_logs_the_address` pins that it goes
+    # nowhere else.
+    ADDRESS_READERS = {os.path.join("utils", "flood_limits.py")}
+
+    def test_flood_limits_never_logs_the_address(self):
+        path = os.path.join(ROOT, "utils", "flood_limits.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "logger"
+            ):
+                names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+                self.assertFalse(names & {"ip", "request", "parts", "forwarded"}, ast.dump(node))
+
     def test_no_source_file_reads_a_client_address(self):
         found = []
         for path in self._sources():
             with open(path, encoding="utf-8") as handle:
                 if self.SHAPES.search(handle.read()):
                     found.append(os.path.relpath(path, ROOT))
-        self.assertEqual(found, [])
+        self.assertEqual(set(found) - self.ADDRESS_READERS, set())
 
     def test_print_is_only_the_two_boot_refusals_in_app_py(self):
         prints = []

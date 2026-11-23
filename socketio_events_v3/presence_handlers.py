@@ -44,6 +44,7 @@ from socketio_events_v3._helpers import (
     room_for_channel,
     room_for_team,
 )
+from utils import flood_limits
 
 
 def register_presence_events(socketio, namespace):
@@ -56,7 +57,11 @@ def register_presence_events(socketio, namespace):
         empty, server overloaded), the indicator just doesn't show —
         no user-visible damage.
         """
+        if not flood_limits.allow_event(request.sid, namespace, "typing"):
+            return
         payload = payload or {}
+        if not isinstance(payload, dict):
+            return
         channel_id = payload.get("channel_id")
         channel_kind = payload.get("channel_kind")
         user_id = request.args.get("userId")
@@ -89,6 +94,8 @@ def register_presence_events(socketio, namespace):
         the team room only for a team the user is in, so the ping is
         sent only when that join happened.
         """
+        if not flood_limits.allow_event(request.sid, namespace, "presence.ping"):
+            return
         user_id = request.args.get("userId")
         team_id = request.args.get("teamId")
         if not user_id or not team_id:

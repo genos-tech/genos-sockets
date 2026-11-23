@@ -12,6 +12,17 @@ import pytest
 from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
 
 
+@pytest.fixture(autouse=True)
+def _reset_flood_limits():
+    """Test clients are never always disconnected; keep one test's open
+    connections and buckets from counting against the next (MIP-2233)."""
+    from utils import flood_limits
+
+    flood_limits.reset_for_tests()
+    yield
+    flood_limits.reset_for_tests()
+
+
 @pytest.fixture
 def v3_app():
     """A fresh (app, sio) with the /v3 namespace registered."""

@@ -38,6 +38,13 @@ Read in `config/config.py` and `app.py`:
 | `CORS_ORIGINS`     | `http://localhost:3000`        | Comma-separated exact origins. Required (below).     |
 | `FLASK_DEBUG`      | `false`                        | Local debugging only (below).                        |
 | `SOCKETS_INTERNAL_SECRET` | _(empty)_               | Signs genos-api's calls to `/internal/*` (below). Unset = those routes answer 503. |
+| `SOCKETS_RATE_TYPING` | `6:1` | Token bucket per socket, `burst:per_second`. `typing` events over it are dropped, not relayed. |
+| `SOCKETS_RATE_PRESENCE_PING` | `3:0.1` | Same, for `presence.ping` (the client sends one about every 30 s). |
+| `SOCKETS_RATE_HEARTBEAT` | `5:0.2` | Same, for the legacy `heartbeat`. |
+| `SOCKETS_MAX_CONNECTIONS_PER_USER` | `20` | Open sockets per verified user (both namespaces together); the next connect is refused. `0` = off. |
+| `SOCKETS_MAX_CONNECTIONS_PER_IP` | `100` | Open sockets per client address, counted before the token is checked. `0` = off. |
+| `SOCKETS_BAD_TOKEN_TTL_SECONDS` | `30` | How long a token genos-api answered 401/403 for is refused without asking again (only its hash is kept). `0` = off. |
+| `SOCKETS_TRUSTED_PROXY_HOPS` | `1` | Proxies in front of this service; the client address is the `X-Forwarded-For` entry that many places from the right. |
 
 There is no JWT key: this service never verifies a token itself. Every event
 forwards the client's bearer token to genos-api, which does.

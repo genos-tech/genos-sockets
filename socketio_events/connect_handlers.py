@@ -8,6 +8,7 @@ from flask import request
 from flask_socketio import disconnect, emit, join_room
 
 from django_request_handlers.main_handler import http_request_with_token, methodType
+from utils import flood_limits
 from utils.custom_logger import CustomLogger
 
 logger = CustomLogger.setup_logger()
@@ -21,12 +22,16 @@ def _resolve_token_user_id(access_token):
     `error` key, not an exception. Anything that isn't a dict carrying an
     `id` is treated as failure, which keeps this fail-closed.
     """
+    if flood_limits.token_recently_refused(access_token):
+        return None
     me = http_request_with_token(
         access_token=access_token,
         method=methodType.GET,
         url="user/me/",
     )
     if not isinstance(me, dict) or me.get("error") or not me.get("id"):
+        if isinstance(me, dict) and flood_limits.is_auth_refusal(me.get("error")):
+            flood_limits.remember_refused_token(access_token)
         return None
     return str(me["id"])
 
@@ -105,9 +110,15 @@ def register_connect_events(socketio):
         # key and relies on callers putting every authorization-relevant
         # id into `queries`, and its one caller (`heartbeat`) passes this
         # very `userId`.
+        sid = request.sid
+        if flood_limits.try_open(sid, "/", flood_limits.client_ip(request)):
+            emit("auth_error", {"message": "Too many connections"})
+            disconnect()
+            return False
         auth_user_id = _resolve_token_user_id(access_token)
         if not auth_user_id:
             logger.warning("connect: token validation failed")
+            flood_limits.release(sid, "/")
             emit("auth_error", {"message": "Authorization token is missing or invalid"})
             disconnect()
             return False
@@ -116,6 +127,12 @@ def register_connect_events(socketio):
                 f"connect: userId spoof rejected claimed={connected_user_id} "
                 f"token_user={auth_user_id}"
             )
+            flood_limits.release(sid, "/")
+            disconnect()
+            return False
+        if flood_limits.bind_user(sid, "/", auth_user_id):
+            flood_limits.release(sid, "/")
+            emit("auth_error", {"message": "Too many connections"})
             disconnect()
             return False
 

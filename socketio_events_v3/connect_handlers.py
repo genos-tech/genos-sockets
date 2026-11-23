@@ -38,9 +38,14 @@ from socketio_events_v3.resync_handlers import (
     MAX_CHANNELS_PER_RESYNC,
     _merge_envelope_per_channel,
 )
+from utils import flood_limits
 
 
 def register_connect_events(socketio, namespace):
+    @socketio.on("disconnect", namespace=namespace)
+    def handle_v3_disconnect(*_args):
+        flood_limits.release(request.sid, namespace)
+
     @socketio.on("connect", namespace=namespace)
     def handle_v3_connect():
         # Connect-time params: standard Flask `request` is populated for
@@ -76,6 +81,14 @@ def register_connect_events(socketio, namespace):
         # invalid/expired token — which also closes the prior hole where a
         # bad token still reached the room joins (the channel-list failure
         # path below keeps the socket connected).
+        if flood_limits.try_open(sid, namespace, flood_limits.client_ip(request)):
+            disconnect()
+            return False
+        if flood_limits.token_recently_refused(access_token):
+            logger.warning(f"v3 connect: token refused moments ago sid={sid}")
+            flood_limits.release(sid, namespace)
+            disconnect()
+            return False
         try:
             me = django_call(
                 access_token=access_token,
@@ -84,12 +97,16 @@ def register_connect_events(socketio, namespace):
             )
         except BackendError as e:
             logger.warning(f"v3 connect: token validation failed sid={sid} err={e}")
+            if flood_limits.is_auth_refusal(e):
+                flood_limits.remember_refused_token(access_token)
+            flood_limits.release(sid, namespace)
             disconnect()
             return False
 
         auth_user_id = str((me or {}).get("id") or "")
         if not auth_user_id:
             logger.warning(f"v3 connect: user/me returned no id sid={sid}")
+            flood_limits.release(sid, namespace)
             disconnect()
             return False
         if auth_user_id != str(user_id):
@@ -97,6 +114,11 @@ def register_connect_events(socketio, namespace):
                 f"v3 connect: userId spoof rejected sid={sid} "
                 f"claimed={user_id} token_user={auth_user_id}"
             )
+            flood_limits.release(sid, namespace)
+            disconnect()
+            return False
+        if flood_limits.bind_user(sid, namespace, auth_user_id):
+            flood_limits.release(sid, namespace)
             disconnect()
             return False
 
