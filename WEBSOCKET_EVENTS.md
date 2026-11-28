@@ -59,6 +59,8 @@ Delivered to everyone in the conversation.
 | `message.reply_count_changed` | a thread gains or loses a reply                                                                        |
 | `reaction.added`              | a reaction is added                                                                                    |
 | `reaction.removed`            | a reaction is removed                                                                                  |
+| `message_pin.added`           | a message was pinned for everyone in the chat (ids only: `messageId`, `channelId`, `channelKind`)      |
+| `message_pin.removed`         | that pin was removed (same ids; a deleted or moved message sends no event of its own)                  |
 | `channel.updated`             | title, avatar or settings change                                                                       |
 | `channel.member_added`        | someone joins                                                                                          |
 | `channel.member_removed`      | someone leaves or is removed (**also** sent to that user's room, so their client can drop the channel) |
@@ -73,7 +75,7 @@ Delivered only to one person, on every device they have open.
 | `activity.created`                    | something needs their attention — mention, assignment, reply |
 | `channel.created`                     | they were added to a new channel                             |
 | `read.advanced`                       | their read cursor moved (possibly from another device)       |
-| `pin.added` / `pin.removed`           | a message was pinned or unpinned                             |
+| `pin.added` / `pin.removed`           | they pinned or unpinned a chat in their sidebar              |
 | `flag.added` / `flag.removed`         | they flagged or cleared a message                            |
 | `flag.completed` / `flag.uncompleted` | they marked a flagged message done, or reopened it           |
 | `membership.removed`                  | an owner or editor removed them from a team, project or chat |
@@ -139,28 +141,29 @@ to its own optimistic copy instead of rendering it twice.
 message**, not inferred — an earlier pass of this file guessed them and
 got `reaction.add` wrong.
 
-| Emit                                | Required                                            | Optional                                                                          |
-| ----------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `message.send`                      | `channel_id`                                        | `body`, `body_text`, `parent_id`, `metadata`, `correlation_id`, `also_in_channel` |
-| `message.edit`                      | `message_id`                                        | `body`, `body_text`                                                               |
-| `message.delete`                    | `message_id`, `channel_id`, `channel_kind`          | `parent_id`                                                                       |
-| `reaction.add`                      | `message_id`, `channel_id`, `channel_kind`, `emoji` | —                                                                                 |
-| `reaction.remove`                   | `message_id`, `channel_id`, `channel_kind`, `emoji` | —                                                                                 |
-| `read.advance`                      | `channel_id`, `last_read_message_id`                | `thread_root_id`                                                                  |
-| `channel.subscribe`                 | `channel_id`                                        | —                                                                                 |
-| `channel.unsubscribe`               | `channel_id`, `kind`                                | —                                                                                 |
-| `channel.join`                      | `channel_id`                                        | —                                                                                 |
-| `channel.update`                    | `channel_id`, `channel_kind`                        | —                                                                                 |
-| `channel.member.add`                | `channel_id`, non-empty `user_ids`                  | —                                                                                 |
-| `channel.member.remove`             | `channel_id`, `channel_kind`, `user_id`             | —                                                                                 |
-| `pin.add` / `pin.remove`            | `channel_id`, `message_id`                          | —                                                                                 |
-| `flag.add` / `flag.remove`          | `message_id`                                        | —                                                                                 |
-| `flag.complete` / `flag.uncomplete` | `message_id`                                        | —                                                                                 |
-| `typing`                            | `channel_id`, `channel_kind`                        | —                                                                                 |
-| `resync`                            | —                                                   | `channel_ids` (must be a list), `since`                                           |
-| `task_card.updated`                 | `task_id`                                           | `body`, `body_text`, `metadata`                                                   |
-| `presence.ping`                     | —                                                   | —                                                                                 |
-| `channel.create`                    | — (proxied to the API, which validates)             | —                                                                                 |
+| Emit                                     | Required                                            | Optional                                                                          |
+| ---------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `message.send`                           | `channel_id`                                        | `body`, `body_text`, `parent_id`, `metadata`, `correlation_id`, `also_in_channel` |
+| `message.edit`                           | `message_id`                                        | `body`, `body_text`                                                               |
+| `message.delete`                         | `message_id`, `channel_id`, `channel_kind`          | `parent_id`                                                                       |
+| `reaction.add`                           | `message_id`, `channel_id`, `channel_kind`, `emoji` | —                                                                                 |
+| `reaction.remove`                        | `message_id`, `channel_id`, `channel_kind`, `emoji` | —                                                                                 |
+| `read.advance`                           | `channel_id`, `last_read_message_id`                | `thread_root_id`                                                                  |
+| `channel.subscribe`                      | `channel_id`                                        | —                                                                                 |
+| `channel.unsubscribe`                    | `channel_id`, `kind`                                | —                                                                                 |
+| `channel.join`                           | `channel_id`                                        | —                                                                                 |
+| `channel.update`                         | `channel_id`, `channel_kind`                        | —                                                                                 |
+| `channel.member.add`                     | `channel_id`, non-empty `user_ids`                  | —                                                                                 |
+| `channel.member.remove`                  | `channel_id`, `channel_kind`, `user_id`             | —                                                                                 |
+| `pin.add` / `pin.remove`                 | `channel_id`                                        | —                                                                                 |
+| `message_pin.add` / `message_pin.remove` | `message_id`                                        | —                                                                                 |
+| `flag.add` / `flag.remove`               | `message_id`                                        | —                                                                                 |
+| `flag.complete` / `flag.uncomplete`      | `message_id`                                        | —                                                                                 |
+| `typing`                                 | `channel_id`, `channel_kind`                        | —                                                                                 |
+| `resync`                                 | —                                                   | `channel_ids` (must be a list), `since`                                           |
+| `task_card.updated`                      | `task_id`                                           | `body`, `body_text`, `metadata`                                                   |
+| `presence.ping`                          | —                                                   | —                                                                                 |
+| `channel.create`                         | — (proxied to the API, which validates)             | —                                                                                 |
 
 ## Acknowledgement-only
 
