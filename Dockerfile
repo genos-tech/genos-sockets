@@ -1,10 +1,11 @@
 # Production image for genos-sockets (Flask + Socket.IO, gevent).
 #
-# Railway builds this service with Nixpacks (see railway.toml), so it never
-# needed a Dockerfile. Cloud Run does — this mirrors genos-api/Dockerfile
+# THIS IS WHAT PRODUCTION RUNS: Railway finds a file named `Dockerfile` and
+# builds from it, although railway.toml says NIXPACKS (build logs and
+# deployment records read 2026-11-29, MIP-2635). It mirrors genos-api/Dockerfile
 # (python:3.11-slim + pipenv sync) but runs `python app.py` (socketio.run +
-# gevent), NOT gunicorn. app.py reads $PORT (Cloud Run injects 8080), binds
-# 0.0.0.0, and exposes a /health route.
+# gevent), NOT gunicorn. app.py reads $PORT, binds 0.0.0.0, and exposes a
+# /health route.
 # python:3.11-slim, pinned by digest (MIP-2269): a re-tagged image cannot change
 # what we build on. Dependabot (docker) moves the digest when the tag is rebuilt.
 FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535

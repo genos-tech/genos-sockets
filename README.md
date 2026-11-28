@@ -136,9 +136,10 @@ endpoint. `pipenv run pytest` runs the test suite.
 
 ## Deployment (Railway)
 
-Configured by `railway.toml`:
+Configured by `railway.toml` (and genos-platform `.railway/railway.ts`):
 
-- **Builder:** Nixpacks
+- **Builder:** the [`Dockerfile`](Dockerfile), base image pinned by digest.
+  Railway uses it although both files name Nixpacks (MIP-2635)
 - **Start:** `python app.py`
 - **Health check:** `/health` (30s timeout)
 - **Restart policy:** `ON_FAILURE`
