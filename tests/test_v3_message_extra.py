@@ -485,6 +485,23 @@ class TestMessageSend(unittest.TestCase):
 
     @patch("socketio_events_v3.connect_handlers.django_call")
     @patch("socketio_events_v3.message_handlers.django_call")
+    def test_send_passes_also_in_channel_only_when_true(self, mock_msg, mock_connect):
+        # "Also send to <chat>" on a thread reply (MIP-2486).
+        mock_connect.side_effect = connect_dispatch(channels=[{"id": "c-1", "kind": 2}])
+        mock_msg.return_value = {"id": "m-1", "channelKind": 2, "channelId": "c-1"}
+        client = v3_connect(self.sio, self.app)
+        for sent, forwarded in ((True, True), (False, None), ("true", None), (None, None)):
+            mock_msg.reset_mock()
+            payload = {"channel_id": "c-1", "body": [{"type": "p"}]}
+            if sent is not None:
+                payload["also_in_channel"] = sent
+            client.emit("message.send", payload, namespace="/v3", callback=True)
+            data = mock_msg.call_args_list[0].kwargs["data"]
+            self.assertIs(data.get("also_in_channel"), forwarded, sent)
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
     def test_send_broadcasts_activity_created_and_strips_internal_key(
         self, mock_msg, mock_connect
     ):

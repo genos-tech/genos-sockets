@@ -64,6 +64,21 @@ def register_message_events(socketio, namespace):
                 correlation_id=corr,
             )
 
+        data = {
+            "body": body,
+            "body_text": body_text,
+            "parent_id": parent_id,
+            "metadata": metadata,
+            # Forward the correlation_id so Django can dedup a
+            # re-emitted send (reconnect flush after a lost ack) to
+            # the existing row instead of creating a duplicate.
+            "correlation_id": corr,
+        }
+        # "Also send to <chat>" on a thread reply (MIP-2486). Only `true` is passed on; Django
+        # refuses it where it cannot apply.
+        if payload.get("also_in_channel") is True:
+            data["also_in_channel"] = True
+
         # Proxy to Django. Any error (4xx/5xx/network) raises BackendError
         # which `with_ack` converts to err_ack — the broadcast below is
         # only reached on success.
@@ -71,16 +86,7 @@ def register_message_events(socketio, namespace):
             access_token=access_token,
             method=post,
             url=f"api/v3/channels/{channel_id}/messages/",
-            data={
-                "body": body,
-                "body_text": body_text,
-                "parent_id": parent_id,
-                "metadata": metadata,
-                # Forward the correlation_id so Django can dedup a
-                # re-emitted send (reconnect flush after a lost ack) to
-                # the existing row instead of creating a duplicate.
-                "correlation_id": corr,
-            },
+            data=data,
         )
 
         # Strip the internal `_v3_activities` payload before the broadcast
