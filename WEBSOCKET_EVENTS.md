@@ -161,7 +161,6 @@ got `reaction.add` wrong.
 | `flag.complete` / `flag.uncomplete`      | `message_id`                                        | —                                                                                 |
 | `typing`                                 | `channel_id`, `channel_kind`                        | —                                                                                 |
 | `resync`                                 | —                                                   | `channel_ids` (must be a list), `since`                                           |
-| `task_card.updated`                      | `task_id`                                           | `body`, `body_text`, `metadata`                                                   |
 | `presence.ping`                          | —                                                   | —                                                                                 |
 | `channel.create`                         | — (proxied to the API, which validates)             | —                                                                                 |
 
