@@ -59,6 +59,8 @@ Delivered to everyone in the conversation.
 | `message.reply_count_changed` | a thread gains or loses a reply                                                                        |
 | `reaction.added`              | a reaction is added                                                                                    |
 | `reaction.removed`            | a reaction is removed                                                                                  |
+| `message_pin.added`           | a message was pinned for everyone in the chat (ids only: `messageId`, `channelId`, `channelKind`)      |
+| `message_pin.removed`         | that pin was removed (same ids; a deleted or moved message sends no event of its own)                  |
 | `channel.updated`             | title, avatar or settings change                                                                       |
 | `channel.member_added`        | someone joins                                                                                          |
 | `channel.member_removed`      | someone leaves or is removed (**also** sent to that user's room, so their client can drop the channel) |
@@ -73,7 +75,7 @@ Delivered only to one person, on every device they have open.
 | `activity.created`                    | something needs their attention — mention, assignment, reply |
 | `channel.created`                     | they were added to a new channel                             |
 | `read.advanced`                       | their read cursor moved (possibly from another device)       |
-| `pin.added` / `pin.removed`           | a message was pinned or unpinned                             |
+| `pin.added` / `pin.removed`           | they pinned or unpinned a chat in their sidebar              |
 | `flag.added` / `flag.removed`         | they flagged or cleared a message                            |
 | `flag.completed` / `flag.uncompleted` | they marked a flagged message done, or reopened it           |
 | `membership.removed`                  | an owner or editor removed them from a team, project or chat |
@@ -153,7 +155,8 @@ got `reaction.add` wrong.
 | `channel.update`                    | `channel_id`, `channel_kind`                        | —                                                              |
 | `channel.member.add`                | `channel_id`, non-empty `user_ids`                  | —                                                              |
 | `channel.member.remove`             | `channel_id`, `channel_kind`, `user_id`             | —                                                              |
-| `pin.add` / `pin.remove`            | `channel_id`, `message_id`                          | —                                                              |
+| `pin.add` / `pin.remove`            | `channel_id`                                        | —                                                              |
+| `message_pin.add` / `message_pin.remove` | `message_id`                                   | —                                                              |
 | `flag.add` / `flag.remove`          | `message_id`                                        | —                                                              |
 | `flag.complete` / `flag.uncomplete` | `message_id`                                        | —                                                              |
 | `typing`                            | `channel_id`, `channel_kind`                        | —                                                              |

@@ -29,6 +29,8 @@ Event taxonomy:
                             -> ack {ok, data: <ReadCursorSerializer>}
     pin.add                 -> {channel_id} -> ack {ok, data: <PinSerializer>}
     pin.remove              -> {channel_id} -> ack {ok}
+    message_pin.add         -> {message_id} -> ack {ok, data: {messageId, channelId, channelKind}}
+    message_pin.remove      -> {message_id} -> ack {ok, data: {messageId, channelId, channelKind}}
     flag.add                -> {message_id} -> ack {ok, data: <FlagSerializer>}
     flag.remove             -> {message_id} -> ack {ok}
     resync                  -> {channel_ids, since, correlation_id}
@@ -52,6 +54,8 @@ Event taxonomy:
     channel.updated         -> <ChannelSerializer>                   (channel:{kind}:{id})
     channel.member_added    -> {channelId, channelKind, member}      (channel:{kind}:{id})
     channel.member_removed  -> {channelId, channelKind, userId}      (channel:{kind}:{id} + user:{user_id})
+    message_pin.added       -> {messageId, channelId, channelKind}   (channel:{kind}:{id})
+    message_pin.removed     -> {messageId, channelId, channelKind}   (channel:{kind}:{id})
     pin.added               -> {pin: <PinSerializer>}                (user:{user_id} only)
     pin.removed             -> {channelId}                           (user:{user_id} only)
     flag.added              -> {flag: <FlagSerializer>}              (user:{user_id} only)
@@ -70,6 +74,7 @@ end-to-end via this id.
 from socketio_events_v3.channel_handlers import register_channel_events
 from socketio_events_v3.connect_handlers import register_connect_events
 from socketio_events_v3.message_handlers import register_message_events
+from socketio_events_v3.message_pin_handlers import register_message_pin_events
 from socketio_events_v3.pin_flag_handlers import register_pin_flag_events
 from socketio_events_v3.presence_handlers import register_presence_events
 from socketio_events_v3.reaction_handlers import register_reaction_events
@@ -94,4 +99,5 @@ def register_v3_events(socketio):
     register_read_events(socketio, V3_NAMESPACE)
     register_resync_events(socketio, V3_NAMESPACE)
     register_pin_flag_events(socketio, V3_NAMESPACE)
+    register_message_pin_events(socketio, V3_NAMESPACE)
     register_presence_events(socketio, V3_NAMESPACE)
