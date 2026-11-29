@@ -103,6 +103,22 @@ def test_a_project_or_chat_removal_keeps_the_team_room():
         assert f"team:{TEAM}" not in rooms["/v3"]
 
 
+@pytest.mark.parametrize("scope", ["project", "channel"])
+def test_leave_team_room_also_leaves_the_teams_own_room(scope):
+    """MIP-2684: a person from another team who has nothing left in this one."""
+    removal = build_membership_removal({**REMOVAL, "scope": scope, "leaveTeamRoom": True})
+    rooms = rooms_to_leave(removal)
+    assert TEAM in rooms["/"]
+    assert f"team:{TEAM}" in rooms["/v3"]
+    assert "prj-7" in rooms["/"]
+
+
+@pytest.mark.parametrize("value", [False, 1, "true", None])
+def test_only_a_literal_true_leaves_the_team_room(value):
+    removal = build_membership_removal({**REMOVAL, "leaveTeamRoom": value})
+    assert removal == REMOVAL
+
+
 # --- the route, with real rooms ----------------------------------------------
 
 
@@ -199,6 +215,19 @@ def test_a_team_removal_also_leaves_the_teams_own_rooms(stack):
     assert _heard(sio, clients, ALICE, ALICE, "/")
     assert _heard(sio, clients, ALICE, f"user:{ALICE}", "/v3")
     assert _heard(sio, clients, BOB, f"team:{TEAM}", "/v3")
+
+
+def test_leave_team_room_moves_them_out_and_the_notice_keeps_its_scope(stack):
+    http, sio, clients = stack
+    _, v3 = clients[ALICE]
+    v3.get_received("/v3")
+    assert _post(http, {**REMOVAL, "leaveTeamRoom": True}).status_code == 200
+    # The app is told of a project removal, never of a team one.
+    got = [m for m in v3.get_received("/v3") if m["name"] == "membership.removed"]
+    assert got[0]["args"][0] == {k: v for k, v in REMOVAL.items() if k != "userId"}
+    assert not _heard(sio, clients, ALICE, TEAM, "/")
+    assert not _heard(sio, clients, ALICE, f"team:{TEAM}", "/v3")
+    assert _heard(sio, clients, BOB, TEAM, "/")
 
 
 def test_a_chat_removal_leaves_only_that_chat(stack):

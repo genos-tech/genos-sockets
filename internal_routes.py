@@ -227,8 +227,10 @@ def build_membership_removal(payload) -> dict | None:
     """What to take a person out of, from a request body; None if it is malformed.
 
     `{"userId", "scope": "team"|"project"|"channel", "teamId", "projectIds": [int],
-    "channels": [{"kind": 1-4, "id": str}]}`. Facts only: sockets builds the room names.
-    A team removal also leaves the team's own room; any scope leaves what is listed.
+    "channels": [{"kind": 1-4, "id": str}], "leaveTeamRoom"?: true}`. Facts only: sockets
+    builds the room names. Any scope leaves what is listed. A team removal also leaves the
+    team's own room, and so does `leaveTeamRoom` (MIP-2684: a person from another team who
+    has nothing left in this one), without telling their app the team went.
     """
     if not isinstance(payload, dict):
         return None
@@ -255,13 +257,16 @@ def build_membership_removal(payload) -> dict | None:
         if not _is_text_id(cid):
             return None
         clean_channels.append({"kind": kind, "id": cid})
-    return {
+    removal = {
         "userId": user_id,
         "teamId": team_id,
         "scope": scope,
         "projectIds": list(dict.fromkeys(projects)),
         "channels": clean_channels,
     }
+    if payload.get("leaveTeamRoom") is True:
+        removal["leaveTeamRoom"] = True
+    return removal
 
 
 CHANNEL_APPEARED_PATH = "/internal/broadcast/channel"
@@ -358,7 +363,7 @@ def rooms_to_leave(removal: dict) -> dict[str, list[str]]:
 
     v2 = [project_room(p) for p in removal["projectIds"]]
     v3 = [room_for_channel(c["kind"], c["id"]) for c in removal["channels"]]
-    if removal["scope"] == "team":
+    if removal["scope"] == "team" or removal.get("leaveTeamRoom"):
         v2.append(removal["teamId"])
         v3.append(room_for_team(removal["teamId"]))
     return {V2_NAMESPACE: v2, V3_NAMESPACE: v3}

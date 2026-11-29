@@ -89,8 +89,11 @@ that has already joined a room, so the person kept receiving a project's task ev
 chat's messages until their browser reconnected.
 
 - Body: `{"userId", "scope": "team"|"project"|"channel", "teamId", "projectIds": [int],
-  "channels": [{"kind": 1-4, "id"}]}`, at most 500 of each. A team removal also leaves the
-  team's own room. Their own user rooms are never left.
+  "channels": [{"kind": 1-4, "id"}], "leaveTeamRoom"?: true}`, at most 500 of each. A team
+  removal also leaves the team's own room. So does `"leaveTeamRoom": true` (MIP-2684), which
+  genos-api sends for a person from another team who has nothing left in this one, so they stop
+  hearing its members' presence; the notice to their app keeps its `project` or `channel`
+  scope. Their own user rooms are never left.
 - It sends `membership.removed` to the person's user room (`/v3`) so the app can update its
   lists. Same auth as above; `413` over 64 KB. A person who is not connected is a `200`
   with `"sockets": 0`.
