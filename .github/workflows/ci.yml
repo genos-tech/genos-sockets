@@ -10,6 +10,9 @@ on:
   push:
     branches: [main]
   pull_request:
+    # A draft PR starts no job (private repo, included Actions minutes, MIP-2655);
+    # marking it ready runs this.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # Least privilege (MIP-727): every job reads the repo and nothing more,
 # unless it says otherwise below (only `deploy` does).
@@ -23,6 +26,7 @@ concurrency:
 jobs:
   backend-flask:
     name: backend-flask (required-first)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     env:
       PIPENV_PIPFILE: ${{ github.workspace }}/Pipfile
@@ -65,6 +69,7 @@ jobs:
 
   backend-flask-lint:
     name: backend-flask-lint (report-only)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +90,7 @@ jobs:
   # Audits Pipfile.lock's hashed requirements without installing them.
   pip-audit:
     name: pip-audit (required)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,6 +115,7 @@ jobs:
   # overnight. Standalone: no project dependencies needed.
   bandit:
     name: bandit (required)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
