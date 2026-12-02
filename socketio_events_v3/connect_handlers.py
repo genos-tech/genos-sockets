@@ -37,6 +37,7 @@ from socketio_events_v3._http import django_call, get
 from socketio_events_v3.resync_handlers import (
     MAX_CHANNELS_PER_RESYNC,
     _merge_envelope_per_channel,
+    changed_channel_ids,
 )
 from utils import flood_limits
 
@@ -200,9 +201,23 @@ def register_connect_events(socketio, namespace):
         since = request.args.get("since")
         replayed = 0
         replay_errors = 0
+        asked = 0
         if since and joined_channels:
             queries = {"since": since}
-            for kind, cid in joined_channels[:MAX_CHANNELS_PER_RESYNC]:
+            to_replay = joined_channels[:MAX_CHANNELS_PER_RESYNC]
+            # Ask once which chats changed, and replay only those (MIP-2734): a reconnect after a short
+            # blip used to cost two calls for every chat, one chat after another, to find nothing. If the
+            # answer is unavailable every chat is replayed, as before.
+            verdict = changed_channel_ids(django_call, access_token, since)
+            if verdict is not None:
+                changed, known, _as_of = verdict
+                to_replay = [
+                    (kind, cid)
+                    for kind, cid in to_replay
+                    if str(cid) not in known or str(cid) in changed
+                ]
+            asked = len(to_replay)
+            for kind, cid in to_replay:
                 try:
                     messages_env = django_call(
                         access_token=access_token,
@@ -249,6 +264,6 @@ def register_connect_events(socketio, namespace):
         logger.info(
             f"v3 connect ok sid={sid} user={user_id} team={team_id} "
             f"channels_joined={joined} since={since!r} "
-            f"replayed={replayed} replay_errors={replay_errors}"
+            f"asked={asked} replayed={replayed} replay_errors={replay_errors}"
         )
         return True

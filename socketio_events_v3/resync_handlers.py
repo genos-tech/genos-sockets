@@ -126,6 +126,54 @@ def _merge_envelope_per_channel(messages_env, threads_env):
     }
 
 
+def changed_channel_ids(call, access_token, since):
+    """Ask the API which of the caller's chats have anything newer than `since` (MIP-2734).
+
+    Returns `(changed, known, server_time)`: the chat ids to ask about, every chat id the caller is in, and
+    the instant the answer is as of. Returns None whenever the answer can't be trusted (no `since`, the API
+    answers "all", the endpoint doesn't exist yet in an older deploy, a failure, an odd shape): the caller
+    then asks about every chat, exactly as before. `call` is the caller module's own `django_call`, so a test
+    that patches it there patches this too.
+
+    Skipping is safe because the answer only ever removes a call whose result would be empty: the
+    per-chat delta views still do every membership and retention check for any chat that is asked about.
+    """
+    if not since:
+        return None
+    try:
+        resp = call(
+            access_token=access_token,
+            method=get,
+            url="api/v3/channels/changed/",
+            queries={"since": since},
+        )
+    except BackendError as e:
+        logger.warning(f"v3 resync: channels/changed unavailable, asking about every chat err={e}")
+        return None
+    if (
+        not isinstance(resp, dict)
+        or resp.get("all") is not False
+        or not isinstance(resp.get("channel_ids"), list)
+        or not isinstance(resp.get("known_ids"), list)
+        or not resp.get("server_time")
+    ):
+        return None
+    return (
+        {str(c) for c in resp["channel_ids"]},
+        {str(c) for c in resp["known_ids"]},
+        resp["server_time"],
+    )
+
+
+def unchanged_envelope(server_time):
+    """The resync envelope for a chat nothing happened in: what the two per-chat views would have said."""
+    return {
+        "server_time": server_time,
+        "force_full_reload": False,
+        "data": {"messages": [], "thread_messages": [], "deletes": []},
+    }
+
+
 def register_resync_events(socketio, namespace):
     @socketio.on("resync", namespace=namespace)
     @with_ack("resync")
@@ -162,7 +210,17 @@ def register_resync_events(socketio, namespace):
         results = []
         errors = []
         queries = {"since": since} if since else {}
+        # One call says which chats changed; the rest get an empty envelope without a call each (MIP-2734).
+        # A chat the API does not list as the caller's still goes to its own view, whose 404 is the answer.
+        verdict = changed_channel_ids(django_call, access_token, since)
         for channel_id in channel_ids:
+            if verdict is not None:
+                changed, known, as_of = verdict
+                if str(channel_id) in known and str(channel_id) not in changed:
+                    results.append(
+                        {"channel_id": channel_id, "envelope": unchanged_envelope(as_of)}
+                    )
+                    continue
             try:
                 messages_env = django_call(
                     access_token=access_token,
