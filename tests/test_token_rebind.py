@@ -76,7 +76,7 @@ def test_a_token_that_is_not_this_users_valid_one_closes_the_connection(connecte
     assert not client.is_connected(NS)
 
 
-@pytest.mark.parametrize("data", [{}, {"token": 5}, {"token": "a\r\nb"}, "new-token"])
+@pytest.mark.parametrize("data", [{}, {"token": 5}, {"token": "a\r\nb"}, {"token": "Bearer new-token"}, "new-token"])
 def test_a_malformed_payload_closes_the_connection_without_asking_the_api(connected, data):
     client, _sio = connected
     _ack, call = rebind(client, {"id": "u1"}, data=data)
@@ -99,3 +99,16 @@ def test_it_is_rate_limited(connected, monkeypatch):
     ack, call = rebind(client, {"id": "u1"})
     assert ack == {"ok": False}
     assert not call.called
+
+
+def test_a_slower_older_rebind_does_not_replace_a_newer_token(connected):
+    client, sio = connected
+
+    def answer(**kwargs):
+        environ = sio.server.environ[client.eio_sid]
+        environ["genos.rebind_latest"] += 1  # a newer rebind arrived while this one waited
+        return {"id": "u1"}
+
+    with patch("utils.token_rebind.django_call", side_effect=answer):
+        client.emit("rebind_token", {"token": "new-token"}, namespace=NS, callback=True)
+    assert forwarded_token(client, sio) == "old-token"

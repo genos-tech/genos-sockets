@@ -17,6 +17,8 @@ from utils import flood_limits
 
 EVENT = "rebind_token"
 MAX_TOKEN_CHARS = 8192
+# Counts the rebinds of one connection, so a slow answer cannot undo a newer one.
+LATEST = "genos.rebind_latest"
 
 
 def register_token_rebind(socketio, namespace="/"):
@@ -38,10 +40,12 @@ def register_token_rebind(socketio, namespace="/"):
         token = data.get("token") if isinstance(data, dict) else None
         if not isinstance(token, str) or not token or len(token) > MAX_TOKEN_CHARS:
             return refuse("no token")
-        if not (token.isascii() and token.isprintable()):
+        # The bare token, as the handshake sends it: some handlers add `Bearer` themselves.
+        if not (token.isascii() and token.isprintable()) or " " in token:
             return refuse("not a token")
         if flood_limits.token_recently_refused(token):
             return refuse("token refused moments ago")
+        ticket = request.environ[LATEST] = request.environ.get(LATEST, 0) + 1
         try:
             me = django_call(access_token=token, method=get, url="api/v2/user/me/")
         except BackendError as e:
@@ -53,6 +57,9 @@ def register_token_rebind(socketio, namespace="/"):
         if str((me or {}).get("id") or "") != bound_user:
             return refuse("token of another user")
 
-        # The environ is what `request.headers` reads for every later event.
+        if request.environ[LATEST] != ticket:
+            return {"ok": True}  # a newer renewal is being applied
+        # The environ is what `request.headers` reads for every later event. `/` and `/v3`
+        # share it when they share a transport; both were verified as the same user.
         request.environ["HTTP_AUTHORIZATION"] = token
         return {"ok": True}
