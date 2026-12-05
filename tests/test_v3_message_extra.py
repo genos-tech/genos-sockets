@@ -548,6 +548,31 @@ class TestMessageSend(unittest.TestCase):
 
     @patch("socketio_events_v3.connect_handlers.django_call")
     @patch("socketio_events_v3.message_handlers.django_call")
+    def test_send_tells_only_the_sender_who_was_not_in_the_chat(self, mock_msg, mock_connect):
+        mock_connect.side_effect = connect_dispatch(channels=[{"id": "c-1", "kind": 2}])
+        report = {"scopeKind": "channel", "scopeId": "c-1", "users": [{"userId": "u9"}]}
+        mock_msg.return_value = {
+            "id": "m-1",
+            "channelKind": 2,
+            "channelId": "c-1",
+            "nonMemberMentions": report,
+        }
+        client = v3_connect(self.sio, self.app)
+
+        ack = client.emit(
+            "message.send",
+            {"channel_id": "c-1", "body": [{"type": "p"}], "correlation_id": "nm-1"},
+            namespace="/v3",
+            callback=True,
+        )
+
+        self.assertEqual(ack["data"]["nonMemberMentions"], report)
+        created = _by_name(client.get_received(namespace="/v3"), "message.created")
+        self.assertNotIn("nonMemberMentions", created[0]["args"][0])
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3.message_handlers.django_call")
     def test_send_thread_reply_broadcasts_reply_count_changed(self, mock_msg, mock_connect):
         # Sending a thread reply: two Django calls in order —
         #   1) POST create the reply (returns the created message)
