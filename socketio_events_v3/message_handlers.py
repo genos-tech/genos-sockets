@@ -100,6 +100,9 @@ def register_message_events(socketio, namespace):
         # needs the value; the sweep is what makes the convention hold
         # for keys nobody remembered to pop.
         message = public_fields(message)
+        # Who was mentioned but isn't in the chat is the SENDER's business (a group mention
+        # names people the chat's other members may not be shown, MIP-2759): ack only.
+        non_members = message.pop("nonMemberMentions", None)
 
         # Broadcast `message.created` to every member of the channel.
         # The sender's own session is in the room too — the FE de-dupes
@@ -180,7 +183,9 @@ def register_message_events(socketio, namespace):
             f"v3 message.send ok user={request.args.get('userId')} "
             f"channel={channel_id} msg={message.get('id')} corr={corr}"
         )
-        return ok_ack(data=message, correlation_id=corr)
+        return ok_ack(
+            data={**message, "nonMemberMentions": non_members}, correlation_id=corr
+        )
 
     @socketio.on("message.edit", namespace=namespace)
     @with_ack("message.edit")
