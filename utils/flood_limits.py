@@ -33,6 +33,8 @@ DEFAULT_RATES = {
     "typing": "6:1",
     "presence.ping": "3:0.1",
     "heartbeat": "5:0.2",
+    # Sent once per token renewal, about every 30 minutes (MIP-2781).
+    "rebind_token": "3:0.02",
 }
 ENV_RATE_PREFIX = "SOCKETS_RATE_"  # SOCKETS_RATE_TYPING, SOCKETS_RATE_PRESENCE_PING, ...
 ENV_MAX_CONN_PER_USER = "SOCKETS_MAX_CONNECTIONS_PER_USER"
@@ -148,6 +150,13 @@ def bind_user(sid, namespace, user_id):
         entry["user"] = user_id
         _per_user[user_id] = _per_user.get(user_id, 0) + 1
     return None
+
+
+def bound_user(sid, namespace):
+    """The verified user of a connection, or None."""
+    with _lock:
+        entry = _conns.get((sid, namespace))
+        return entry["user"] if entry else None
 
 
 def release(sid, namespace):

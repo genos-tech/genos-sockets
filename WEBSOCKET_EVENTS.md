@@ -170,6 +170,14 @@ got `reaction.add` wrong.
 | `presence.ping`                          | —                                                   | —                                                                                 |
 | `channel.create`                         | — (proxied to the API, which validates)             | —                                                                                 |
 
+## Renewing the token
+
+`rebind_token` (both `/` and `/v3`) with `{"token": "<access token>"}` replaces the token the
+connection forwards to the API, without a reconnect. The ack is `{"ok": true}` or
+`{"ok": false}` (not the envelope above). A token the API refuses, or one of another user,
+closes the connection. `ok: false` on an open connection means it could not be checked:
+reconnect with the new token.
+
 ## Acknowledgement-only
 
 `auth_error` and the legacy `message` event are sent directly to the

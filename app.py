@@ -87,7 +87,8 @@ from socketio_events.task_comment_handlers import register_task_comment_events
 from socketio_events.task_comment_reaction_handlers import (
     register_task_comment_reaction_events,
 )
-from socketio_events_v3 import register_v3_events
+from socketio_events_v3 import V3_NAMESPACE, register_v3_events
+from utils.token_rebind import register_token_rebind
 
 logger = CustomLogger.setup_logger()
 
@@ -172,6 +173,10 @@ register_internal_routes(app, socketio)
 # Unified v3 messaging handlers — registered on the `/v3` namespace so
 # they live parallel to the legacy `/` events without conflict.
 register_v3_events(socketio)
+
+# A renewed token replaces the handshake's one on either namespace (MIP-2781).
+register_token_rebind(socketio, "/")
+register_token_rebind(socketio, V3_NAMESPACE)
 
 if __name__ == "__main__":
     import os
