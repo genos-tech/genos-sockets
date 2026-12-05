@@ -124,6 +124,10 @@ Use `resync` rather than replaying from a local cursor. It answers with
 too old to serve — in which case do a full reload rather than assuming
 the gap was empty.
 
+A `BACKEND_ERROR` ack means the API could not say what changed (it is slow or
+failing): nothing was replayed, so send `resync` again later, with a delay that
+grows. A connect with `?since=` in that state emits `resync.error` for each chat.
+
 ## What a client sends
 
 Every client→server event is acknowledged. The ack envelope is the same

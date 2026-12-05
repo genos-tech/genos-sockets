@@ -3,8 +3,8 @@
 Before: every reconnect (and every `resync` event) made two calls per chat, one chat after another, to find
 that most of them had nothing. Now one `GET api/v3/channels/changed/?since=` names the chats with anything
 newer, and only those are asked about. The rule that keeps this safe is the other half of these tests: if
-the answer is missing, odd, "all", or an older API that has no such endpoint, EVERY chat is asked about, as
-before; and a chat the API does not list as the caller's still goes to its own view (whose 404 is the answer).
+the answer is odd, "all", or an older API that has no such endpoint (404), EVERY chat is asked about, as
+before; if the call FAILS (timeout, 5xx, 429) none is, and the client asks again later (MIP-2888); and a chat the API does not list as the caller's still goes to its own view (whose 404 is the answer).
 """
 
 import unittest
@@ -16,6 +16,12 @@ from tests._v3_harness import create_v3_app, v3_connect
 SINCE = "2026-05-29T09:00:00Z"
 AS_OF = "2026-05-29T10:00:00Z"
 EMPTY = {"server_time": AS_OF, "data": {"messages": [], "deletes": []}}
+FAILURES = (
+    "Network error contacting Django: Read timed out. (read timeout=10)",
+    "500: boom",
+    "503: unavailable",
+    "429: Request was throttled.",
+)
 CHANGED_URL = "api/v3/channels/changed/"
 
 
@@ -101,7 +107,6 @@ class ConnectReplaysOnlyChangedChats(unittest.TestCase):
         for name, changed in {
             "all": answer([], self.chats, all_=True),  # trusted, it would skip every chat
             "no endpoint (older API)": BackendError("404: not found"),
-            "a backend failure": BackendError("500: boom"),
             "an odd shape": {"channels": []},
             "no server_time": answer(["c-1"], self.chats, server_time=""),
             "not a dict": ["c-1"],
@@ -109,6 +114,15 @@ class ConnectReplaysOnlyChangedChats(unittest.TestCase):
             with self.subTest(case=name):
                 log, _ = self._connect(changed=changed)
                 self.assertEqual(fetched(log), self.chats)
+
+
+    def test_a_failing_api_is_not_asked_about_every_chat(self):
+        for err in FAILURES:
+            with self.subTest(err=err):
+                log, received = self._connect(changed=BackendError(err))
+                self.assertEqual(fetched(log), [])
+                stale = [m["args"][0]["channel_id"] for m in received if m["name"] == "resync.error"]
+                self.assertEqual(stale, self.chats)
 
 
 class ResyncEventSkipsUnchangedChats(unittest.TestCase):
@@ -154,6 +168,19 @@ class ResyncEventSkipsUnchangedChats(unittest.TestCase):
         )
         self.assertEqual(by_id["c-2"]["data"]["messages"], [{"id": "m"}])
         self.assertEqual(ack["data"]["errors"], [])
+
+    def test_a_failing_api_gets_one_call_and_an_error_ack(self):
+        for err in FAILURES:
+            with self.subTest(err=err):
+                log, ack = self._resync(["c-1", "c-2"], changed=BackendError(err))
+                self.assertEqual(log, [CHANGED_URL])
+                self.assertFalse(ack["ok"])
+                self.assertEqual(ack["code"], "BACKEND_ERROR")
+
+    def test_a_missing_endpoint_still_asks_about_every_chat(self):
+        log, ack = self._resync(["c-1", "c-2"], changed=BackendError("404: Not found."))
+        self.assertEqual(fetched(log), ["c-1", "c-2"])
+        self.assertTrue(ack["ok"])
 
     def test_a_chat_that_is_not_the_callers_still_reaches_its_own_404(self):
         # The per-chat view is asked, so its error lands in `errors` exactly as it did before.
