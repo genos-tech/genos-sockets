@@ -66,6 +66,12 @@ Delivered to everyone in the conversation.
 | `channel.member_removed`      | someone leaves or is removed (**also** sent to that user's room, so their client can drop the channel) |
 | `typing`                      | transient typing indicator — never persisted, safe to drop                                             |
 
+In a chat that holds someone outside the team, the room copy of `message.created` and
+`message.updated` names direct mentions only. A team member mentioned through a group is left out
+of that room send and each of their sockets in the room gets the same event with the full
+`mentions[]` instead, so each socket still receives it once (genos-api names them in the private `_member_mentions` key, which is
+never relayed). Messages genos-api pushes itself (`/internal/broadcast/message`) are not split.
+
 ## User room
 
 Delivered only to one person, on every device they have open.
