@@ -84,7 +84,7 @@ commits.
   token. Same auth as above; `413` over 1 KB.
 
 `POST /internal/membership/removed` (MIP-1371) takes a person's open sockets out of the
-rooms of what they were removed from. Removing a row in genos-api does not end a socket
+rooms of what they lost (`WEBSOCKET_EVENTS.md` lists the cases). Removing a row in genos-api does not end a socket
 that has already joined a room, so the person kept receiving a project's task events and a
 chat's messages until their browser reconnected.
 

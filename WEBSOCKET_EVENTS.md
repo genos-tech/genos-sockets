@@ -84,11 +84,14 @@ Delivered only to one person, on every device they have open.
 | `pin.added` / `pin.removed`           | they pinned or unpinned a chat in their sidebar              |
 | `flag.added` / `flag.removed`         | they flagged or cleared a message                            |
 | `flag.completed` / `flag.uncompleted` | they marked a flagged message done, or reopened it           |
-| `membership.removed`                  | an owner or editor removed them from a team, project or chat |
+| `membership.removed`                  | they lost a team, project or chat (removed, left, deleted)  |
 | `todo.changed`                        | their to-do list changed outside the open page (MCP, the agent, another client) |
 | `channel.appeared`                    | a chat became visible to them without a `channel.created` (a restored group, a group made over REST) |
 
-**`membership.removed`** (MIP-1371) carries `{scope: "team" | "project" | "channel", teamId,
+**`membership.removed`** (MIP-1371) is sent whenever a membership ends: an owner or editor
+removes them (from a team, project or chat), they leave on their own, their account is deleted, a
+cross-team share that admitted them ends or drops them, or a project they were on is deleted
+(including the removal of the sample data). It carries `{scope: "team" | "project" | "channel", teamId,
 projectIds: [int], channels: [{kind, id}]}`: what they lost. By the time it arrives the server has
 already taken their open sockets out of those rooms (the `/internal/membership/removed` route,
 called by genos-api after the removal commits), so they stop receiving it; the event is for the
