@@ -74,6 +74,18 @@ class MemberCopy(unittest.TestCase):
         self.emit("message.edit", {"message_id": "m-1", "body": BODY}, api_response())
         self.check_who_got_what("message.updated")
 
+    def test_a_tab_that_left_the_chat_gets_nothing(self):
+        ack = self.grouped[1].emit(
+            "channel.unsubscribe",
+            {"channel_id": "c-1", "kind": 2},
+            namespace="/v3",
+            callback=True,
+        )
+        self.assertTrue(ack["ok"])
+        self.emit("message.send", {"channel_id": "c-1", "body": BODY}, api_response())
+        self.assertEqual(len(self.received(self.grouped[0], "message.created")), 1)
+        self.assertEqual(self.received(self.grouped[1], "message.created"), [])
+
     def test_sender_who_was_left_out_is_acked_with_the_full_mentions(self):
         ack = self.emit(
             "message.send", {"channel_id": "c-1", "body": BODY}, api_response(actor=True)

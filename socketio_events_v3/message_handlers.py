@@ -45,21 +45,24 @@ def broadcast_to_chat(socketio, namespace, event, payload, room, member_copy):
 
     In a chat that holds a guest the room copy names direct mentions only. `member_copy`
     (genos-api, MIP-2821) names the team members it left out and the mentions they read:
-    their sockets are skipped by the room send and get their own copy in their user room.
+    their sockets IN THIS ROOM are skipped by the room send and get their own copy instead.
+    A tab that left the chat (another team on screen) still gets nothing.
     """
     if not member_copy:
         emit(event, payload, to=room, namespace=namespace)
         return
-    user_rooms = [room_for_user(user_id) for user_id in member_copy["userIds"]]
-    skip = [
+    participants = socketio.server.manager.get_participants
+    in_room = {sid for sid, _eio in participants(namespace, room)}
+    sids = [
         sid
-        for user_room in user_rooms
-        for sid, _eio in socketio.server.manager.get_participants(namespace, user_room)
+        for user_id in member_copy["userIds"]
+        for sid, _eio in participants(namespace, room_for_user(user_id))
+        if sid in in_room
     ]
-    emit(event, payload, to=room, namespace=namespace, skip_sid=skip)
+    emit(event, payload, to=room, namespace=namespace, skip_sid=sids)
     full = {**payload, "mentions": member_copy["mentions"]}
-    for user_room in user_rooms:
-        emit(event, full, to=user_room, namespace=namespace)
+    for sid in sids:
+        emit(event, full, to=sid, namespace=namespace)
 
 
 def register_message_events(socketio, namespace):
