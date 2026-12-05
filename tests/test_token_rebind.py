@@ -76,7 +76,9 @@ def test_a_token_that_is_not_this_users_valid_one_closes_the_connection(connecte
     assert not client.is_connected(NS)
 
 
-@pytest.mark.parametrize("data", [{}, {"token": 5}, {"token": "a\r\nb"}, {"token": "Bearer new-token"}, "new-token"])
+@pytest.mark.parametrize(
+    "data", [{}, {"token": 5}, {"token": "a\r\nb"}, {"token": "Bearer new-token"}, "new-token"]
+)
 def test_a_malformed_payload_closes_the_connection_without_asking_the_api(connected, data):
     client, _sio = connected
     _ack, call = rebind(client, {"id": "u1"}, data=data)
