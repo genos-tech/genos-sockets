@@ -5,6 +5,21 @@ sys.path.append("..")
 from django_request_handlers.main_handler import http_request_with_token, methodType
 
 
+def _table_cells(content) -> list:
+    """The inline-node lists of a table block's `content`, which is an object
+    (`{"rows": [{"cells": [...]}]}`; a cell is a list or a `tableCell` object).
+    genos-api reads them the same way (`mention_extractor.table_cells`)."""
+    rows = content.get("rows") if isinstance(content, dict) else None
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        cells = row.get("cells") if isinstance(row, dict) else None
+        for cell in cells if isinstance(cells, list) else []:
+            nodes = cell.get("content") if isinstance(cell, dict) else cell
+            if isinstance(nodes, list):
+                out.append(nodes)
+    return out
+
+
 class extractMentions:
     """Walks a BlockNote document tree and collects two id sets:
 
@@ -40,6 +55,8 @@ class extractMentions:
             if isinstance(m, dict):
                 if "content" in m and isinstance(m["content"], list):
                     self._check(m["content"])
+                for nodes in _table_cells(m.get("content")):
+                    self._check(nodes)
                 if m.get("children"):
                     self.extract(m["children"])
 

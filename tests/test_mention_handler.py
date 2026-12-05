@@ -66,6 +66,23 @@ def test_extract_collects_user_and_group_ids_together():
     assert handler.group_ids == {"7"}
 
 
+def test_extract_reads_table_cells_of_both_shapes():
+    mention = {"type": "mention", "props": {"userId": "u-1"}}
+    group = {"type": "mentionGroup", "props": {"groupId": 7}}
+    cells = [[mention], {"type": "tableCell", "content": [group]}]
+    table = {"type": "table", "content": {"type": "tableContent", "rows": [{"cells": cells}]}}
+    handler = extractMentions()
+    handler.extract([{"content": [], "children": [table]}])
+    assert handler.user_ids == {"u-1"}
+    assert handler.group_ids == {"7"}
+
+
+def test_extract_ignores_a_malformed_table():
+    handler = extractMentions()
+    handler.extract([{"content": {"rows": [1, {"cells": 2}, {"cells": [3, {}]}]}}])
+    assert handler.user_ids == set()
+
+
 def test_extract_falsy_userid_is_dropped():
     # userId guarded by `if uid:` -> empty/None/0 are NOT collected.
     handler = extractMentions()
