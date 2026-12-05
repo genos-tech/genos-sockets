@@ -27,9 +27,39 @@ from socketio_events_v3._helpers import (
     ok_ack,
     public_fields,
     room_for_channel,
+    room_for_user,
     with_ack,
 )
 from socketio_events_v3._http import delete, django_call, get, patch, post
+
+
+def senders_copy(message, member_copy):
+    """The ack's message: the full mentions when the sender is one of those left out."""
+    if member_copy and member_copy.get("actor"):
+        return {**message, "mentions": member_copy["mentions"]}
+    return message
+
+
+def broadcast_to_chat(socketio, namespace, event, payload, room, member_copy):
+    """Send `event` to the chat's room, each socket once.
+
+    In a chat that holds a guest the room copy names direct mentions only. `member_copy`
+    (genos-api, MIP-2821) names the team members it left out and the mentions they read:
+    their sockets are skipped by the room send and get their own copy in their user room.
+    """
+    if not member_copy:
+        emit(event, payload, to=room, namespace=namespace)
+        return
+    user_rooms = [room_for_user(user_id) for user_id in member_copy["userIds"]]
+    skip = [
+        sid
+        for user_room in user_rooms
+        for sid, _eio in socketio.server.manager.get_participants(namespace, user_room)
+    ]
+    emit(event, payload, to=room, namespace=namespace, skip_sid=skip)
+    full = {**payload, "mentions": member_copy["mentions"]}
+    for user_room in user_rooms:
+        emit(event, full, to=user_room, namespace=namespace)
 
 
 def register_message_events(socketio, namespace):
@@ -73,6 +103,8 @@ def register_message_events(socketio, namespace):
             # re-emitted send (reconnect flush after a lost ack) to
             # the existing row instead of creating a duplicate.
             "correlation_id": corr,
+            # Ask for the copy of members the room copy leaves out (MIP-2821).
+            "member_copy": True,
         }
         # "Also send to <chat>" on a thread reply (MIP-2486). Only `true` is passed on; Django
         # refuses it where it cannot apply.
@@ -95,6 +127,7 @@ def register_message_events(socketio, namespace):
         # `activity.created` events; the per-channel `message.created`
         # broadcast stays activity-free so non-recipients don't see them.
         activities = message.pop("_v3_activities", []) or []
+        member_copy = message.pop("_member_mentions", None)
         # Everything else with a leading underscore goes too — see
         # `public_fields`. The named pop above stays because this handler
         # needs the value; the sweep is what makes the convention hold
@@ -114,11 +147,13 @@ def register_message_events(socketio, namespace):
             **message,
             "correlation_id": corr,
         }
-        emit(
+        broadcast_to_chat(
+            socketio,
+            namespace,
             "message.created",
             broadcast_payload,
-            to=room_for_channel(kind, channel_id),
-            namespace=namespace,
+            room_for_channel(kind, channel_id),
+            member_copy,
         )
 
         # Per-recipient activity broadcast. Each `Activity` carries its
@@ -184,7 +219,8 @@ def register_message_events(socketio, namespace):
             f"channel={channel_id} msg={message.get('id')} corr={corr}"
         )
         return ok_ack(
-            data={**message, "nonMemberMentions": non_members}, correlation_id=corr
+            data={**senders_copy(message, member_copy), "nonMemberMentions": non_members},
+            correlation_id=corr,
         )
 
     @socketio.on("message.edit", namespace=namespace)
@@ -229,23 +265,27 @@ def register_message_events(socketio, namespace):
             access_token=access_token,
             method=patch,
             url=f"api/v3/messages/{message_id}/",
-            data={"body": body, "body_text": body_text},
+            data={"body": body, "body_text": body_text, "member_copy": True},
         )
+        member_copy = updated.pop("_member_mentions", None)
+        updated = public_fields(updated)
 
         kind = updated.get("channelKind")
         cid = updated.get("channelId")
-        emit(
+        broadcast_to_chat(
+            socketio,
+            namespace,
             "message.updated",
             {**updated, "correlation_id": corr},
-            to=room_for_channel(kind, cid),
-            namespace=namespace,
+            room_for_channel(kind, cid),
+            member_copy,
         )
 
         logger.info(
             f"v3 message.edit ok user={request.args.get('userId')} "
             f"msg={message_id} corr={corr}"
         )
-        return ok_ack(data=updated, correlation_id=corr)
+        return ok_ack(data=senders_copy(updated, member_copy), correlation_id=corr)
 
     @socketio.on("message.delete", namespace=namespace)
     @with_ack("message.delete")
