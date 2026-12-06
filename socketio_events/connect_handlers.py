@@ -10,6 +10,7 @@ from flask_socketio import ConnectionRefusedError, disconnect, emit, join_room
 from django_request_handlers.main_handler import http_request_with_token, methodType
 from utils import flood_limits
 from utils.custom_logger import CustomLogger
+from utils.room_retry import join_rooms_later
 
 logger = CustomLogger.setup_logger()
 
@@ -44,15 +45,17 @@ def _resolve_token_user_id(access_token):
     return str(me["id"])
 
 
-def _member_team_ids(access_token, user_id):
+def _member_team_ids(access_token, user_id, retry_reads=True):
+    """The caller's team ids, or None when the API did not answer."""
     teams = http_request_with_token(
         access_token=access_token,
         method=methodType.GET,
         url="team/getMyTeams/",
         queries={"user_id": user_id},
+        retry_reads=retry_reads,
     )
     if not isinstance(teams, list):
-        return set()
+        return None
     return {str(t.get("teamId")) for t in teams if isinstance(t, dict)}
 
 
@@ -73,6 +76,53 @@ def is_joined_project(project) -> bool:
     key from an older API included) is "not a member": the room is withheld.
     """
     return isinstance(project, dict) and project.get("isJoined") is True
+
+
+def _fetch_projects(access_token, user_id, team_id, retry_reads=True):
+    """The team's project list, or None when the API did not answer."""
+    response = http_request_with_token(
+        access_token=access_token,
+        method=methodType.GET,
+        url="project/projects/",
+        queries={"attendee_id": user_id, "team_id": team_id},
+        retry_reads=retry_reads,
+    )
+    return response if isinstance(response, list) else None
+
+
+def _team_rooms(member_team_ids, team_id, user_id):
+    if str(team_id) in member_team_ids:
+        return [team_id]
+    logger.warning(
+        f"connect: teamId not a member — skipping team room user={user_id} claimed_team={team_id}"
+    )
+    return []
+
+
+def _project_rooms(projects):
+    return [
+        project_room(p["projectId"])
+        for p in projects
+        if is_joined_project(p) and p.get("projectId") is not None
+    ]
+
+
+def _join_team_later(socketio, sid, user_id, team_id):
+    def fetch(access_token):
+        member_team_ids = _member_team_ids(access_token, user_id, retry_reads=False)
+        if member_team_ids is None:
+            return None
+        return _team_rooms(member_team_ids, team_id, user_id)
+
+    join_rooms_later(socketio, "/", sid, "connect team", fetch)
+
+
+def _join_projects_later(socketio, sid, user_id, team_id):
+    def fetch(access_token):
+        projects = _fetch_projects(access_token, user_id, team_id, retry_reads=False)
+        return None if projects is None else _project_rooms(projects)
+
+    join_rooms_later(socketio, "/", sid, "connect projects", fetch)
 
 
 def register_connect_events(socketio):
@@ -162,13 +212,12 @@ def register_connect_events(socketio):
             # the claimed team. `getMyTeams` is asked with the
             # token-derived id so the membership set is authoritative.
             if team_id:
-                if str(team_id) in _member_team_ids(access_token, auth_user_id):
-                    join_room(team_id)
+                member_team_ids = _member_team_ids(access_token, auth_user_id)
+                if member_team_ids is None:
+                    _join_team_later(socketio, sid, auth_user_id, team_id)
                 else:
-                    logger.warning(
-                        f"connect: teamId not a member — skipping team room "
-                        f"user={auth_user_id} claimed_team={team_id}"
-                    )
+                    for room in _team_rooms(member_team_ids, team_id, auth_user_id):
+                        join_room(room)
 
             # Project rooms — task_comment_handlers / task_body_mention_handlers
             # broadcast to `prj-{project_id}` for cross-pane task realtime.
@@ -180,14 +229,10 @@ def register_connect_events(socketio):
             # project reached the browser of a colleague who is not in it, comment
             # text included. Membership is what the API itself uses to decide who
             # may read a task (`can_access_task`).
-            response = http_request_with_token(
-                access_token=access_token,
-                method=methodType.GET,
-                url="project/projects/",
-                queries={"attendee_id": auth_user_id, "team_id": team_id},
-            )
-            if not isinstance(response, list):
+            response = _fetch_projects(access_token, auth_user_id, team_id)
+            if response is None:
                 logger.warning(f"connect: project list unavailable for user={auth_user_id}")
+                _join_projects_later(socketio, sid, auth_user_id, team_id)
                 return
             for project in response:
                 project_id = project.get("projectId")

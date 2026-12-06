@@ -124,6 +124,14 @@ A connect that is refused because the API was slow or failing arrives as
 itself then: call `socket.connect()` again after a delay that grows. Any other
 refusal (a bad token among them) carries no `retry`; do not repeat it.
 
+## Rooms that arrive late
+
+If the API cannot list the caller's channels, projects or team during a connect, the
+connect still succeeds and the server asks again, for about five minutes. Nothing is
+needed from the client. For channels joined late it sends `resync.batch` for what
+arrived meanwhile, with `server_time: null`: apply the rows and keep your checkpoint.
+When it cannot tell what arrived it sends `resync.error` for each chat: sync those.
+
 ## Reconnecting
 
 Use `resync` rather than replaying from a local cursor. It answers with

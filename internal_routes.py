@@ -20,6 +20,7 @@ from __future__ import annotations
 from flask import jsonify, request
 
 from config.config import Config
+from utils import room_retry
 from utils.custom_logger import CustomLogger
 from utils.internal_auth import SIGNATURE_HEADER, TIMESTAMP_HEADER, verify
 
@@ -380,6 +381,8 @@ def apply_membership_removal(socketio, removal: dict) -> int:
     """
     from socketio_events_v3._helpers import room_for_user
 
+    # A connection still waiting for its room list must not join from an older answer.
+    room_retry.note_removal()
     user_rooms = {V2_NAMESPACE: removal["userId"], V3_NAMESPACE: room_for_user(removal["userId"])}
     rooms = rooms_to_leave(removal)
     manager = socketio.server.manager
