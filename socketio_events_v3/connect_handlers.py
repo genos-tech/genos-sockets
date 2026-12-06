@@ -230,11 +230,18 @@ def register_connect_events(socketio, namespace):
                 url="api/v2/user/me/",
             )
         except BackendError as e:
-            logger.warning(f"v3 connect: token validation failed sid={sid} err={e}")
+            transient = flood_limits.is_transient_failure(e)
+            if transient:
+                logger.warning(
+                    f"v3 connect: could not check the token, answering try again "
+                    f"sid={sid} err={e}"
+                )
+            else:
+                logger.warning(f"v3 connect: token validation failed sid={sid} err={e}")
             if flood_limits.is_auth_refusal(e):
                 flood_limits.remember_refused_token(access_token)
             flood_limits.release(sid, namespace)
-            if flood_limits.is_transient_failure(e):
+            if transient:
                 raise flood_limits.try_again_refusal() from e
             disconnect()
             return False
