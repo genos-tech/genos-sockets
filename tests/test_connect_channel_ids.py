@@ -3,8 +3,8 @@
 from unittest.mock import patch
 
 import pytest
-from socketio_events_v3._helpers import BackendError
 
+from socketio_events_v3._helpers import BackendError
 from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
 
 V3_CALL = "socketio_events_v3.connect_handlers.django_call"
@@ -43,7 +43,9 @@ def test_an_older_api_is_asked_for_the_full_list():
     assert "channel:2:c1" in rooms
 
 
-@pytest.mark.parametrize("error", ["503: busy", "429: slow down", "Network error contacting Django"])
+@pytest.mark.parametrize(
+    "error", ["503: busy", "429: slow down", "Network error contacting Django"]
+)
 def test_a_struggling_api_is_not_asked_for_the_full_list(error):
     asked, rooms = connect(BackendError(error))
     assert asked == [IDS]
