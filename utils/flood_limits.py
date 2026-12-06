@@ -19,8 +19,11 @@ reason. Nothing here logs a token or an IP; the cache keeps only a hash.
 
 import hashlib
 import os
+import re
 import threading
 import time
+
+from flask_socketio import ConnectionRefusedError
 
 from utils.custom_logger import CustomLogger
 
@@ -220,6 +223,25 @@ def is_auth_refusal(message):
     return (
         text.startswith(("401", "403")) or "401 Client Error" in text or "403 Client Error" in text
     )
+
+
+# What a failed Django call reads like when asking again can work: a timeout or no
+# connection (either HTTP client's wording), a 5xx, or a 429.
+_TRANSIENT = re.compile(
+    r"^Network error contacting Django|^(429|5\d\d):|\b429 Client Error|\b5\d\d Server Error"
+    r"|Read timed out|Max retries exceeded|Connection aborted"
+)
+
+
+def is_transient_failure(message):
+    """Whether Django failed to answer, as opposed to refusing the caller (MIP-2883)."""
+    return bool(_TRANSIENT.search(str(message or ""))) and not is_auth_refusal(message)
+
+
+def try_again_refusal():
+    """Refuse a connect so the client knows to try again: it gets `connect_error` with
+    `data.retry`. socket.io does not reconnect by itself after a refused connect."""
+    return ConnectionRefusedError("The server is busy, try again.", {"retry": True})
 
 
 def reset_for_tests():

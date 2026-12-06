@@ -33,6 +33,16 @@ _adapter = HTTPAdapter(
 _session.mount("http://", _adapter)
 _session.mount("https://", _adapter)
 
+# The same, but a read that times out is not sent again: for callers whose client retries.
+_no_read_retry_session = requests.Session()
+_no_read_retry_adapter = HTTPAdapter(
+    pool_connections=20,
+    pool_maxsize=100,
+    max_retries=Retry(total=2, read=0, backoff_factor=0.2, allowed_methods=frozenset(["GET"])),
+)
+_no_read_retry_session.mount("http://", _no_read_retry_adapter)
+_no_read_retry_session.mount("https://", _no_read_retry_adapter)
+
 DEFAULT_TIMEOUT = (3, 10)
 
 _cache_60s = TTLCache(maxsize=10_000, ttl=60)
@@ -76,6 +86,7 @@ def http_request_with_token(
     queries: dict = None,
     data: dict = None,
     headers: dict = None,
+    retry_reads: bool = True,
 ):
     """
     Sends an HTTP POST request with an access token for authentication.
@@ -84,6 +95,7 @@ def http_request_with_token(
     :param data: The payload to send in the request body (as a dictionary).
     :param access_token: The access token for authorization.
     :param headers: Optional additional headers.
+    :param retry_reads: GET only. False sends a request that timed out just once.
     :return: Response object.
     """
 
@@ -109,7 +121,8 @@ def http_request_with_token(
     try:
         match method:
             case methodType.GET:
-                response = _session.get(
+                session = _session if retry_reads else _no_read_retry_session
+                response = session.get(
                     sanitized_url, json=data, headers=headers, timeout=DEFAULT_TIMEOUT
                 )
             case methodType.POST:
