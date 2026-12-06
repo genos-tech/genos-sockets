@@ -117,19 +117,19 @@ which hangs off the task signal rather than `Activity` for exactly this.
 | ------------------ | --------------------------------------- |
 | `presence.changed` | a teammate comes online or goes offline |
 
-## Reconnecting
-
-Use `resync` rather than replaying from a local cursor. It answers with
-`resync.batch` pages, and `resync.error` if the requested checkpoint is
-too old to serve — in which case do a full reload rather than assuming
-the gap was empty.
-
 ## A refused connect
 
 A connect that is refused because the API was slow or failing arrives as
 `connect_error` with `data: { "retry": true }`. socket.io does not reconnect by
 itself then: call `socket.connect()` again after a delay that grows. Any other
 refusal (a bad token among them) carries no `retry`; do not repeat it.
+
+## Reconnecting
+
+Use `resync` rather than replaying from a local cursor. It answers with
+`resync.batch` pages, and `resync.error` if the requested checkpoint is
+too old to serve — in which case do a full reload rather than assuming
+the gap was empty.
 
 ## What a client sends
 
