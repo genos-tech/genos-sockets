@@ -19,6 +19,9 @@ logger = CustomLogger.setup_logger()
 fanout_executor = ThreadPoolExecutor(max_workers=16, thread_name_prefix="ws-fanout")
 
 
+# Only a GET is sent again after the API may have received it (a read timeout, a 502/503/504).
+# A write is sent again only when the connection was never made, which urllib3 retries for
+# every method: re-sending one the API accepted would do it twice (MIP-2908).
 _session = requests.Session()
 _adapter = HTTPAdapter(
     pool_connections=20,
@@ -27,7 +30,7 @@ _adapter = HTTPAdapter(
         total=2,
         backoff_factor=0.2,
         status_forcelist=[502, 503, 504],
-        allowed_methods=frozenset(["GET", "POST", "PUT", "DELETE"]),
+        allowed_methods=frozenset(["GET"]),
     ),
 )
 _session.mount("http://", _adapter)
