@@ -15,6 +15,9 @@ Protocol:
         "correlation_id": "<str>"
       }
 
+  If `channels/changed` fails with anything but a 404, nothing is fetched and
+  the ack is `{ok: false, code: "BACKEND_ERROR"}`: the client retries later.
+
   Handler calls, for each channel_id, BOTH:
       GET /api/v3/channels/{id}/messages/?since=<since>   (top-level)
       GET /api/v3/channels/{id}/threads/?since=<since>    (thread replies)
@@ -131,8 +134,9 @@ def changed_channel_ids(call, access_token, since):
 
     Returns `(changed, known, server_time)`: the chat ids to ask about, every chat id the caller is in, and
     the instant the answer is as of. Returns None whenever the answer can't be trusted (no `since`, the API
-    answers "all", the endpoint doesn't exist yet in an older deploy, a failure, an odd shape): the caller
-    then asks about every chat, exactly as before. `call` is the caller module's own `django_call`, so a test
+    answers "all", the endpoint doesn't exist yet in an older deploy (404), an odd shape): the caller
+    then asks about every chat, exactly as before. Any other failure is raised (a timeout, 5xx or 429 in practice): the API
+    is struggling, and two calls for every chat would multiply its load (MIP-2888). `call` is the caller module's own `django_call`, so a test
     that patches it there patches this too.
 
     Skipping is safe because the answer only ever removes a call whose result would be empty: the
@@ -148,7 +152,10 @@ def changed_channel_ids(call, access_token, since):
             queries={"since": since},
         )
     except BackendError as e:
-        logger.warning(f"v3 resync: channels/changed unavailable, asking about every chat err={e}")
+        if not str(e).startswith("404"):
+            logger.warning(f"v3 resync: channels/changed failed, not replaying err={e}")
+            raise
+        logger.warning(f"v3 resync: channels/changed missing, asking about every chat err={e}")
         return None
     if (
         not isinstance(resp, dict)
@@ -212,6 +219,7 @@ def register_resync_events(socketio, namespace):
         queries = {"since": since} if since else {}
         # One call says which chats changed; the rest get an empty envelope without a call each (MIP-2734).
         # A chat the API does not list as the caller's still goes to its own view, whose 404 is the answer.
+        # A BackendError here becomes a BACKEND_ERROR ack, and the client asks again later.
         verdict = changed_channel_ids(django_call, access_token, since)
         for channel_id in channel_ids:
             if verdict is not None:

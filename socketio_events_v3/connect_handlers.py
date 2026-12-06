@@ -209,8 +209,16 @@ def register_connect_events(socketio, namespace):
             to_replay = joined_channels[:MAX_CHANNELS_PER_RESYNC]
             # Ask once which chats changed, and replay only those (MIP-2734): a reconnect after a short
             # blip used to cost two calls for every chat, one chat after another, to find nothing. If the
-            # answer is unavailable every chat is replayed, as before.
-            verdict = changed_channel_ids(django_call, access_token, since)
+            # API has no such answer (404, "all") every chat is replayed; if it fails, none is (MIP-2888).
+            try:
+                verdict = changed_channel_ids(django_call, access_token, since)
+            except BackendError as e:
+                # No replay while the API is struggling: say which chats are stale instead.
+                verdict = None
+                for _kind, cid in to_replay:
+                    emit("resync.error", {"channel_id": cid, "error": str(e)})
+                    replay_errors += 1
+                to_replay = []
             if verdict is not None:
                 changed, known, _as_of = verdict
                 to_replay = [
