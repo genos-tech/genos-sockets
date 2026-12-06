@@ -135,7 +135,7 @@ def changed_channel_ids(call, access_token, since):
     Returns `(changed, known, server_time)`: the chat ids to ask about, every chat id the caller is in, and
     the instant the answer is as of. Returns None whenever the answer can't be trusted (no `since`, the API
     answers "all", the endpoint doesn't exist yet in an older deploy (404), an odd shape): the caller
-    then asks about every chat, exactly as before. Any other failure (timeout, 5xx, 429) is raised: the API
+    then asks about every chat, exactly as before. Any other failure is raised (a timeout, 5xx or 429 in practice): the API
     is struggling, and two calls for every chat would multiply its load (MIP-2888). `call` is the caller module's own `django_call`, so a test
     that patches it there patches this too.
 
