@@ -25,6 +25,7 @@ from socketio_events_v3._helpers import (
     with_ack,
 )
 from socketio_events_v3._http import django_call, get
+from utils.room_retry import fetch_current
 
 
 def register_subscribe_events(socketio, namespace):
@@ -53,10 +54,12 @@ def register_subscribe_events(socketio, namespace):
         # because the client did supply a channel_id — telling them
         # "channel doesn't exist for you" is the same as "you can't see it".
         try:
-            response = django_call(
-                access_token=access_token,
-                method=get,
-                url=f"api/v3/channels/{channel_id}/",
+            response = fetch_current(
+                lambda: django_call(
+                    access_token=access_token,
+                    method=get,
+                    url=f"api/v3/channels/{channel_id}/",
+                )
             )
         except BackendError as e:
             logger.info(
@@ -66,6 +69,14 @@ def register_subscribe_events(socketio, namespace):
             return err_ack(
                 "FORBIDDEN",
                 "Not a member of this channel.",
+                correlation_id=corr,
+            )
+
+        if response is None:
+            logger.info(f"v3 channel.subscribe not settled channel={channel_id}")
+            return err_ack(
+                "BACKEND_ERROR",
+                "Membership is changing; try again.",
                 correlation_id=corr,
             )
 

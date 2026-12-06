@@ -10,7 +10,7 @@ from flask_socketio import ConnectionRefusedError, disconnect, emit, join_room
 from django_request_handlers.main_handler import http_request_with_token, methodType
 from utils import flood_limits
 from utils.custom_logger import CustomLogger
-from utils.room_retry import join_rooms_later
+from utils.room_retry import fetch_current, join_rooms_later
 
 logger = CustomLogger.setup_logger()
 
@@ -212,7 +212,9 @@ def register_connect_events(socketio):
             # the claimed team. `getMyTeams` is asked with the
             # token-derived id so the membership set is authoritative.
             if team_id:
-                member_team_ids = _member_team_ids(access_token, auth_user_id)
+                member_team_ids = fetch_current(
+                    lambda: _member_team_ids(access_token, auth_user_id)
+                )
                 if member_team_ids is None:
                     _join_team_later(socketio, sid, auth_user_id, team_id)
                 else:
@@ -229,7 +231,7 @@ def register_connect_events(socketio):
             # project reached the browser of a colleague who is not in it, comment
             # text included. Membership is what the API itself uses to decide who
             # may read a task (`can_access_task`).
-            response = _fetch_projects(access_token, auth_user_id, team_id)
+            response = fetch_current(lambda: _fetch_projects(access_token, auth_user_id, team_id))
             if response is None:
                 logger.warning(f"connect: project list unavailable for user={auth_user_id}")
                 _join_projects_later(socketio, sid, auth_user_id, team_id)

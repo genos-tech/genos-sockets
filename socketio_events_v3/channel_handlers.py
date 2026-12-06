@@ -38,6 +38,7 @@ from flask import request
 from flask_socketio import emit, join_room
 
 from socketio_events_v3._helpers import (
+    BackendError,
     ensure_correlation_id,
     err_ack,
     logger,
@@ -55,6 +56,29 @@ from socketio_events_v3._http import (
     patch,
     post,
 )
+from utils.room_retry import fetch_current, removal_count
+
+
+def _join_own_channel(access_token, channel, removals_before):
+    """Put this session in the room of a channel it just created or joined.
+
+    If a removal was applied since the request was sent, the API is asked first.
+    """
+    if removal_count() != removals_before:
+        try:
+            current = fetch_current(
+                lambda: django_call(
+                    access_token=access_token,
+                    method=get,
+                    url=f"api/v3/channels/{channel['id']}/",
+                )
+            )
+        except BackendError as e:
+            current = None
+            logger.info(f"v3 channel room not joined channel={channel['id']} reason={e}")
+        if current is None:
+            return
+    join_room(room_for_channel(channel["kind"], channel["id"]))
 
 
 def register_channel_events(socketio, namespace):
@@ -99,6 +123,7 @@ def register_channel_events(socketio, namespace):
             )
 
         body = {k: v for k, v in (payload or {}).items() if k != "correlation_id"}
+        removals_before = removal_count()
         result = django_call(
             access_token=access_token,
             method=post,
@@ -139,7 +164,7 @@ def register_channel_events(socketio, namespace):
         # connect-time auto-join), so they already received the broadcast.
         # Additionally auto-join the new channel room so subsequent
         # message events reach this session without a subscribe roundtrip.
-        join_room(room_for_channel(channel["kind"], channel["id"]))
+        _join_own_channel(access_token, channel, removals_before)
 
         logger.info(
             f"v3 channel.create ok user={request.args.get('userId')} "
@@ -351,6 +376,7 @@ def register_channel_events(socketio, namespace):
                 correlation_id=corr,
             )
 
+        removals_before = removal_count()
         result = django_call(
             access_token=access_token,
             method=post,
@@ -395,7 +421,7 @@ def register_channel_events(socketio, namespace):
         )
 
         # This session: join the channel room so messages flow immediately.
-        join_room(room_for_channel(kind, channel["id"]))
+        _join_own_channel(access_token, channel, removals_before)
 
         logger.info(
             f"v3 channel.join ok user={request.args.get('userId')} "
