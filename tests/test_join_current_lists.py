@@ -55,7 +55,7 @@ class Memberships:
         elif "project/projects" in url:
             key = "project/projects"
             answer = [{"projectId": p, "isJoined": True} for p in sorted(self.projects)]
-        elif url == "api/v3/channels/":
+        elif url == "api/v3/channels/ids/":
             key = url
             answer = {"channels": [{"kind": 2, "id": c} for c in sorted(self.channels)]}
         else:
@@ -80,7 +80,7 @@ def legacy_connect(sio, app):
 @pytest.mark.parametrize(
     "url, removal, room",
     [
-        ("api/v3/channels/", {"channel": "c2"}, "channel:2:c2"),
+        ("api/v3/channels/ids/", {"channel": "c2"}, "channel:2:c2"),
         ("getMyTeams", {"team": True}, "team:t1"),
     ],
 )
@@ -147,7 +147,7 @@ def test_a_list_that_keeps_changing_is_asked_again_later():
     tasks = hold_tasks(sio)
     api = Memberships(sio)
     api.channels = {"c1", "c2", "c3"}
-    api.during["api/v3/channels/"] = [{"channel": "c3"}, {"channel": "c2"}]
+    api.during["api/v3/channels/ids/"] = [{"channel": "c3"}, {"channel": "c2"}]
     with patch(V3_CONNECT, side_effect=api):
         v3_connect(sio, app, query="userId=u1&teamId=t1&since=2026-12-06T00:00:00Z")
         assert not any(r.startswith("channel:") for r in rooms_of(sio, "/v3"))
@@ -193,7 +193,7 @@ def test_no_second_request_without_a_removal(namespace):
         api = Memberships(sio)
         with patch(V3_CONNECT, side_effect=api):
             v3_connect(sio, app)
-        urls = ["getMyTeams", "api/v3/channels/"]
+        urls = ["getMyTeams", "api/v3/channels/ids/"]
     else:
         app, sio = make_legacy_app(register_connect_events)
         api = Memberships(sio)

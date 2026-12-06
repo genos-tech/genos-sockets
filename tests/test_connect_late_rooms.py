@@ -83,7 +83,7 @@ def v3_api(new_message=True):
 def test_v3_channel_rooms_are_joined_once_the_list_answers():
     app, sio = create_v3_app()
     tasks = hold_tasks(sio)
-    api = flaky(v3_api(), "api/v3/channels/", 2)
+    api = flaky(v3_api(), "api/v3/channels/ids/", 2)
     with patch(V3_CALL, side_effect=api):
         client = v3_connect(sio, app)
         assert client.is_connected("/v3")
@@ -102,24 +102,24 @@ def test_v3_channel_rooms_are_joined_once_the_list_answers():
 def test_v3_gives_up_after_a_bounded_number_of_requests():
     app, sio = create_v3_app()
     tasks = hold_tasks(sio)
-    api = flaky(v3_api(), "api/v3/channels/", 100)
+    api = flaky(v3_api(), "api/v3/channels/ids/", 100)
     with patch(V3_CALL, side_effect=api):
         v3_connect(sio, app)
         run(tasks)
 
-    assert api.calls.count("api/v3/channels/") == 1 + len(room_retry.RETRY_DELAYS)
+    assert api.calls.count("api/v3/channels/ids/") == 1 + len(room_retry.RETRY_DELAYS)
 
 
 def test_v3_stops_asking_once_the_socket_is_gone():
     app, sio = create_v3_app()
     tasks = hold_tasks(sio)
-    api = flaky(v3_api(), "api/v3/channels/", 1)
+    api = flaky(v3_api(), "api/v3/channels/ids/", 1)
     with patch(V3_CALL, side_effect=api):
         client = v3_connect(sio, app)
         client.disconnect(namespace="/v3")
         run(tasks)
 
-    assert api.calls.count("api/v3/channels/") == 1
+    assert api.calls.count("api/v3/channels/ids/") == 1
 
 
 def test_v3_team_room_is_joined_later():
@@ -137,7 +137,7 @@ def test_v3_the_try_uses_a_renewed_token():
     app, sio = create_v3_app()
     tasks = hold_tasks(sio)
     tokens = []
-    api = flaky(v3_api(), "api/v3/channels/", 1)
+    api = flaky(v3_api(), "api/v3/channels/ids/", 1)
 
     def spy(**kwargs):
         tokens.append(kwargs["access_token"])
@@ -155,13 +155,13 @@ def test_v3_the_try_uses_a_renewed_token():
 def test_v3_a_removal_during_a_try_is_not_undone():
     app, sio = create_v3_app()
     tasks = hold_tasks(sio)
-    api = flaky(v3_api(), "api/v3/channels/", 1)
+    api = flaky(v3_api(), "api/v3/channels/ids/", 1)
     removed = []
 
     def call(**kwargs):
         answer = api(**kwargs)
         # The removal lands while the first late answer is on its way, which still names c2.
-        if kwargs["url"] == "api/v3/channels/" and not removed:
+        if kwargs["url"] == "api/v3/channels/ids/" and not removed:
             removed.append(1)
             room_retry.note_removal()
         return answer
@@ -170,7 +170,7 @@ def test_v3_a_removal_during_a_try_is_not_undone():
         v3_connect(sio, app)
         run(tasks)
 
-    assert api.calls.count("api/v3/channels/") == 3
+    assert api.calls.count("api/v3/channels/ids/") == 3
 
 
 @pytest.mark.parametrize(
@@ -188,14 +188,14 @@ def test_v3_without_the_changed_list_the_client_is_told_to_sync(answer):
             return answer
         return base(**kwargs)
 
-    api = flaky(real, "api/v3/channels/", 1)
+    api = flaky(real, "api/v3/channels/ids/", 1)
     with patch(V3_CALL, side_effect=api):
         client = v3_connect(sio, app)
         run(tasks)
 
     stale = [e["args"][0] for e in client.get_received("/v3") if e["name"] == "resync.error"]
     assert [s["channel_id"] for s in stale] == ["c1", "c2"]
-    assert api.calls.count("api/v3/channels/") == 2
+    assert api.calls.count("api/v3/channels/ids/") == 2
 
 
 @pytest.mark.parametrize("failing", ["project/projects/", "team/getMyTeams/"])

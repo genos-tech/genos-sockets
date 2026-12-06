@@ -7,7 +7,8 @@ When a client opens a `/v3` socket connection, this handler:
   2. Joins the per-user (`user:{user_id}`) and per-team (`team:{team_id}`)
      rooms so cross-tab events and team-wide presence can reach this
      session.
-  3. Fetches the user's channel list from `/api/v3/channels/` and joins
+  3. Fetches the ids of the user's channels from `/api/v3/channels/ids/`
+     (the full list, `/api/v3/channels/`, while the API has no such route) and joins
      each channel room (`channel:{kind}:{id}`) so the client receives
      real-time message/reaction events for every channel they're a
      member of without having to manually `channel.subscribe` to each.
@@ -67,10 +68,24 @@ def _fetch_my_teams(access_token, user_id):
     return {str(t.get("teamId")) for t in (my_teams or []) if isinstance(t, dict)}
 
 
+def _list_channels(access_token):
+    """The API's answer naming the caller's channels: ids and kinds only (MIP-2884).
+
+    An API deployed before that route answers 404, and the full list is asked instead. Any
+    other failure is raised: asking a struggling API for the much dearer list would add load.
+    """
+    try:
+        return django_call(access_token=access_token, method=get, url="api/v3/channels/ids/")
+    except BackendError as e:
+        if not str(e).startswith("404"):
+            raise
+    return django_call(access_token=access_token, method=get, url="api/v3/channels/")
+
+
 def _fetch_channels(access_token, user_id):
     """The caller's `[(kind, id), ...]`, or None when the API did not answer."""
     try:
-        response = django_call(access_token=access_token, method=get, url="api/v3/channels/")
+        response = _list_channels(access_token)
     except BackendError as e:
         logger.error(f"v3 connect: failed to fetch channel list user={user_id} err={e}")
         return None
