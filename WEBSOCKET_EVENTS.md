@@ -130,6 +130,7 @@ If the API cannot list the caller's channels, projects or team during a connect,
 connect still succeeds and the server asks again, for about five minutes. Nothing is
 needed from the client. For channels joined late it sends `resync.batch` for what
 arrived meanwhile, with `server_time: null`: apply the rows and keep your checkpoint.
+When it cannot tell what arrived it sends `resync.error` for each chat: sync those.
 
 ## Reconnecting
 

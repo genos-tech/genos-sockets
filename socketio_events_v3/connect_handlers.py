@@ -138,24 +138,24 @@ def _join_channels_later(socketio, namespace, sid, user_id, since):
         return [room_for_channel(kind, cid) for kind, cid in channels]
 
     def catch_up(access_token):
-        # Only the chats the API says changed. Without that answer nothing is replayed:
-        # two calls for every chat is too much to ask of an API that was just failing.
-        verdict = changed_channel_ids(django_call, access_token, since)
-        if verdict is None:
-            return
-        changed = [(kind, cid) for kind, cid in found if str(cid) in verdict[0]]
-
         def send(event, data):
             socketio.emit(event, data, to=sid, namespace=namespace)
 
-        _replay(
-            access_token,
-            changed[:MAX_CHANNELS_PER_RESYNC],
-            since,
-            send,
-            user_id,
-            keep_checkpoint=True,
-        )
+        to_replay = found[:MAX_CHANNELS_PER_RESYNC]
+        try:
+            verdict = changed_channel_ids(django_call, access_token, since)
+            reason = "could not tell which chats changed"
+        except BackendError as e:
+            verdict, reason = None, str(e)
+        if verdict is None:
+            # Nothing is replayed here: say which chats may be stale, and the client
+            # syncs them from its own checkpoint.
+            for _kind, cid in to_replay:
+                send("resync.error", {"channel_id": cid, "error": reason})
+            return
+        changed, known, _as_of = verdict
+        to_replay = [(k, c) for k, c in to_replay if str(c) not in known or str(c) in changed]
+        _replay(access_token, to_replay, since, send, user_id, keep_checkpoint=True)
 
     join_rooms_later(socketio, namespace, sid, "v3 connect channels", fetch, catch_up)
 

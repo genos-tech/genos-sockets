@@ -19,6 +19,15 @@ logger = CustomLogger.setup_logger()
 # together do not ask again together. About five minutes in all.
 RETRY_DELAYS = (5, 10, 20, 40, 60, 60, 60, 60)
 
+# How many membership removals this process has applied.
+_removals = 0
+
+
+def note_removal():
+    """Someone was removed from something: a list read before now may still name it."""
+    global _removals
+    _removals += 1
+
 
 def join_rooms_later(socketio, namespace, sid, what, fetch, after_join=None):
     """Ask `fetch(access_token)` until it answers, then join what it names.
@@ -42,8 +51,11 @@ def _run(socketio, namespace, sid, what, fetch, after_join):
             return
         try:
             environ = server.get_environ(sid, namespace) or {}
+            removals_before = _removals
             room_names = fetch(environ.get("HTTP_AUTHORIZATION"))
-            if room_names is None:
+            # A removal applied while the API was answering found no room to leave, and
+            # joining from that answer would undo it: ask again.
+            if room_names is None or _removals != removals_before:
                 continue
             # The connection may have closed while the API was answering.
             if not connected():
@@ -51,10 +63,14 @@ def _run(socketio, namespace, sid, what, fetch, after_join):
             for room in room_names:
                 server.enter_room(sid, room, namespace=namespace)
             logger.info(f"{what}: joined {len(room_names)} room(s) on a later try sid={sid}")
-            if after_join:
-                after_join(environ.get("HTTP_AUTHORIZATION"))
         except Exception:
             logger.exception(f"{what}: later try failed sid={sid}")
             continue
+        # Outside the loop's retry: the rooms are joined, whatever happens next.
+        if after_join:
+            try:
+                after_join(environ.get("HTTP_AUTHORIZATION"))
+            except Exception:
+                logger.exception(f"{what}: after joining sid={sid}")
         return
     logger.error(f"{what}: gave up after {len(RETRY_DELAYS)} tries sid={sid}")

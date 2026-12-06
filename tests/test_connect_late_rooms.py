@@ -152,6 +152,52 @@ def test_v3_the_try_uses_a_renewed_token():
     assert set(tokens) == {"Bearer renewed"}
 
 
+def test_v3_a_removal_during_a_try_is_not_undone():
+    app, sio = create_v3_app()
+    tasks = hold_tasks(sio)
+    api = flaky(v3_api(), "api/v3/channels/", 1)
+    removed = []
+
+    def call(**kwargs):
+        answer = api(**kwargs)
+        # The removal lands while the first late answer is on its way, which still names c2.
+        if kwargs["url"] == "api/v3/channels/" and not removed:
+            removed.append(1)
+            room_retry.note_removal()
+        return answer
+
+    with patch(V3_CALL, side_effect=call):
+        v3_connect(sio, app)
+        run(tasks)
+
+    assert api.calls.count("api/v3/channels/") == 3
+
+
+@pytest.mark.parametrize(
+    "answer", [BackendError("503: busy"), BackendError("404: not found"), {"all": True}]
+)
+def test_v3_without_the_changed_list_the_client_is_told_to_sync(answer):
+    app, sio = create_v3_app()
+    tasks = hold_tasks(sio)
+    base = v3_api()
+
+    def real(**kwargs):
+        if kwargs["url"] == "api/v3/channels/changed/":
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return base(**kwargs)
+
+    api = flaky(real, "api/v3/channels/", 1)
+    with patch(V3_CALL, side_effect=api):
+        client = v3_connect(sio, app)
+        run(tasks)
+
+    stale = [e["args"][0] for e in client.get_received("/v3") if e["name"] == "resync.error"]
+    assert [s["channel_id"] for s in stale] == ["c1", "c2"]
+    assert api.calls.count("api/v3/channels/") == 2
+
+
 @pytest.mark.parametrize("failing", ["project/projects/", "team/getMyTeams/"])
 def test_legacy_rooms_are_joined_later(failing):
     app, sio = make_legacy_app(register_connect_events)
