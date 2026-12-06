@@ -38,6 +38,7 @@ from flask_socketio import SocketIO
 from config.config import DEBUG, Config, validate_cors_origins
 from utils.cors_boot_log import describe_cors_allow_list
 from utils.custom_logger import CustomLogger, make_stream_handler
+from utils.security_headers import add_nosniff
 
 # Redirect framework loggers to stdout so Railway doesn't classify them as
 # errors (stderr -> level.error). make_stream_handler applies the same
@@ -108,6 +109,7 @@ socketio = SocketIO(
     # bearer token every connect/event forwards to Django.
     manage_session=False,
 )
+add_nosniff(app)  # after SocketIO has wrapped app.wsgi_app, so engineio's own answers carry it
 CORS(
     app,
     resources={r"/*": {"origins": Config.CORS_ORIGINS}},
