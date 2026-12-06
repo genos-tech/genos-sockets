@@ -29,6 +29,25 @@ def note_removal():
     _removals += 1
 
 
+def removal_count():
+    """Compare two readings to tell whether a removal was applied in between."""
+    return _removals
+
+
+def fetch_current(fetch):
+    """What `fetch()` answers, asked once more if a membership changed while it was asking.
+
+    None when it has no answer, or the second answer is out of date too: join nothing from it.
+    The caller joins straight away, with no I/O in between (under gevent nothing else runs then).
+    """
+    for _ in range(2):
+        removals_before = _removals
+        answer = fetch()
+        if answer is None or _removals == removals_before:
+            return answer
+    return None
+
+
 def join_rooms_later(socketio, namespace, sid, what, fetch, after_join=None):
     """Ask `fetch(access_token)` until it answers, then join what it names.
 

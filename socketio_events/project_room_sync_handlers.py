@@ -26,6 +26,7 @@ from socketio_events.connect_handlers import (
     project_room,
 )
 from utils.custom_logger import CustomLogger
+from utils.room_retry import fetch_current
 
 logger = CustomLogger.setup_logger()
 
@@ -45,15 +46,19 @@ def register_project_room_sync_events(socketio):
         if access_token in ("", None) or not team_id or not user_id:
             return dict(REFUSED)
 
-        response = http_request_with_token(
-            access_token=access_token,
-            method=methodType.GET,
-            url="project/projects/",
-            queries={"attendee_id": user_id, "team_id": team_id},
-        )
+        def read_projects():
+            answer = http_request_with_token(
+                access_token=access_token,
+                method=methodType.GET,
+                url="project/projects/",
+                queries={"attendee_id": user_id, "team_id": team_id},
+            )
+            return answer if isinstance(answer, list) else None
+
+        response = fetch_current(read_projects)
         # A failed read is "don't know", never "belongs to nothing": leaving every
         # room because the API blinked would silence a working session.
-        if not isinstance(response, list):
+        if response is None:
             logger.warning(f"sync_project_rooms: project list unavailable for user={user_id}")
             return dict(UNAVAILABLE)
 

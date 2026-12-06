@@ -47,7 +47,7 @@ from socketio_events_v3.resync_handlers import (
     changed_channel_ids,
 )
 from utils import flood_limits
-from utils.room_retry import join_rooms_later
+from utils.room_retry import fetch_current, join_rooms_later
 
 # How far before the connect a late join's catch-up reaches, for clocks that differ.
 LATE_JOIN_SINCE_MARGIN = timedelta(seconds=30)
@@ -282,7 +282,7 @@ def register_connect_events(socketio, namespace):
                 )
                 return []
 
-            team_rooms = fetch_team_room(access_token)
+            team_rooms = fetch_current(lambda: fetch_team_room(access_token))
             if team_rooms is None:
                 join_rooms_later(socketio, namespace, sid, "v3 connect team", fetch_team_room)
             else:
@@ -296,7 +296,7 @@ def register_connect_events(socketio, namespace):
         # because they're not in the room).
         since = request.args.get("since")
         connected_at = datetime.now(timezone.utc)
-        joined_channels = _fetch_channels(access_token, auth_user_id)
+        joined_channels = fetch_current(lambda: _fetch_channels(access_token, auth_user_id))
         if joined_channels is None:
             # The socket stays connected and the list is asked again.
             late_since = since or (connected_at - LATE_JOIN_SINCE_MARGIN).strftime(
