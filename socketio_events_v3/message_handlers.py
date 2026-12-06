@@ -65,6 +65,20 @@ def broadcast_to_chat(socketio, namespace, event, payload, room, member_copy):
         emit(event, full, to=sid, namespace=namespace)
 
 
+def take_activities(message):
+    """Remove a send response's activity rows from it and return them whole.
+
+    genos-api sends the shared parts once, as `_v3_activity_batch`, when asked with
+    `compact_activities` (MIP-2896); an API that does not know the flag sends `_v3_activities`.
+    Either way the `activity.created` payloads are the same.
+    """
+    activities = message.pop("_v3_activities", []) or []
+    batch = message.pop("_v3_activity_batch", None)
+    if batch:
+        activities = [{**batch["shared"], **row} for row in batch["rows"]]
+    return activities
+
+
 def register_message_events(socketio, namespace):
     @socketio.on("message.send", namespace=namespace)
     @with_ack("message.send")
@@ -108,6 +122,8 @@ def register_message_events(socketio, namespace):
             "correlation_id": corr,
             # Ask for the copy of members the room copy leaves out (MIP-2821).
             "member_copy": True,
+            # And for the activity rows with their shared parts written once (MIP-2896).
+            "compact_activities": True,
         }
         # "Also send to <chat>" on a thread reply (MIP-2486). Only `true` is passed on; Django
         # refuses it where it cannot apply.
@@ -129,7 +145,7 @@ def register_message_events(socketio, namespace):
         # then routed to each recipient's `user:{id}` room as
         # `activity.created` events; the per-channel `message.created`
         # broadcast stays activity-free so non-recipients don't see them.
-        activities = message.pop("_v3_activities", []) or []
+        activities = take_activities(message)
         member_copy = message.pop("_member_mentions", None)
         # Everything else with a leading underscore goes too — see
         # `public_fields`. The named pop above stays because this handler
