@@ -75,6 +75,18 @@ class V3Connect(unittest.TestCase):
         _client, refusal = self._connect("401: Given token not valid")
         refusal.assert_not_called()
 
+    def test_log_wording_follows_the_cause(self):
+        with self.assertLogs(level="WARNING") as logs:
+            self._connect("Network error contacting Django: Read timed out.")
+        text = "\n".join(logs.output)
+        self.assertIn("could not check the token, answering try again", text)
+        self.assertNotIn("token validation failed", text)
+        with self.assertLogs(level="WARNING") as logs:
+            self._connect("401: Given token not valid")
+        text = "\n".join(logs.output)
+        self.assertIn("token validation failed", text)
+        self.assertNotIn("could not check the token", text)
+
 
 class LegacyConnect(unittest.TestCase):
     def setUp(self):
