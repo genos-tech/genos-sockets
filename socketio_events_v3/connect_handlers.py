@@ -101,6 +101,8 @@ def register_connect_events(socketio, namespace):
             if flood_limits.is_auth_refusal(e):
                 flood_limits.remember_refused_token(access_token)
             flood_limits.release(sid, namespace)
+            if flood_limits.is_transient_failure(e):
+                raise flood_limits.try_again_refusal() from e
             disconnect()
             return False
 

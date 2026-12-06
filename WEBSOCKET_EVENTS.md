@@ -124,6 +124,13 @@ Use `resync` rather than replaying from a local cursor. It answers with
 too old to serve — in which case do a full reload rather than assuming
 the gap was empty.
 
+## A refused connect
+
+A connect that is refused because the API was slow or failing arrives as
+`connect_error` with `data: { "retry": true }`. socket.io does not reconnect by
+itself then: call `socket.connect()` again after a delay that grows. Any other
+refusal (a bad token among them) carries no `retry`; do not repeat it.
+
 ## What a client sends
 
 Every client→server event is acknowledged. The ack envelope is the same

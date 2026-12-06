@@ -5,7 +5,7 @@ sys.path.append("..")
 import traceback
 
 from flask import request
-from flask_socketio import disconnect, emit, join_room
+from flask_socketio import ConnectionRefusedError, disconnect, emit, join_room
 
 from django_request_handlers.main_handler import http_request_with_token, methodType
 from utils import flood_limits
@@ -16,6 +16,10 @@ logger = CustomLogger.setup_logger()
 
 def _resolve_token_user_id(access_token):
     """The user id the TOKEN belongs to, or None if it isn't valid.
+
+    Raises the "try again" refusal when Django did not answer (timeout, 5xx, 429):
+    that says nothing about the token (MIP-2883). Read timeouts are not retried
+    here: the client asks again, and a slow API is not asked three times.
 
     `http_request_with_token` never raises — it swallows transport and
     HTTP errors into `{"error": ...}` — so a 401 arrives as a dict with an
@@ -28,7 +32,11 @@ def _resolve_token_user_id(access_token):
         access_token=access_token,
         method=methodType.GET,
         url="user/me/",
+        retry_reads=False,
     )
+    if isinstance(me, dict) and flood_limits.is_transient_failure(me.get("error")):
+        logger.warning(f"connect: could not check the token err={me.get('error')}")
+        raise flood_limits.try_again_refusal()
     if not isinstance(me, dict) or me.get("error") or not me.get("id"):
         if isinstance(me, dict) and flood_limits.is_auth_refusal(me.get("error")):
             flood_limits.remember_refused_token(access_token)
@@ -115,7 +123,11 @@ def register_connect_events(socketio):
             emit("auth_error", {"message": "Too many connections"})
             disconnect()
             return False
-        auth_user_id = _resolve_token_user_id(access_token)
+        try:
+            auth_user_id = _resolve_token_user_id(access_token)
+        except ConnectionRefusedError:
+            flood_limits.release(sid, "/")
+            raise
         if not auth_user_id:
             logger.warning("connect: token validation failed")
             flood_limits.release(sid, "/")
