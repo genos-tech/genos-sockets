@@ -21,7 +21,13 @@ joined here based on Django membership, so a non-member can't receive
 events for a channel they don't belong to. Mutation events (e.g.
 `message.send`) revalidate via the Django REST endpoint they proxy to —
 the REST layer is the authoritative authz boundary.
+
+A team or channel list the API does not answer is asked again later, with the
+socket left open (`utils.room_retry`). Channels joined that way then get what
+they missed as `resync.batch`.
 """
+
+from datetime import datetime, timedelta, timezone
 
 from flask import request
 from flask_socketio import disconnect, emit, join_room
@@ -40,6 +46,118 @@ from socketio_events_v3.resync_handlers import (
     changed_channel_ids,
 )
 from utils import flood_limits
+from utils.room_retry import join_rooms_later
+
+# How far before the connect a late join's catch-up reaches, for clocks that differ.
+LATE_JOIN_SINCE_MARGIN = timedelta(seconds=30)
+
+
+def _fetch_my_teams(access_token, user_id):
+    """The caller's team ids, or None when the API did not answer."""
+    try:
+        my_teams = django_call(
+            access_token=access_token,
+            method=get,
+            url="api/v2/team/getMyTeams/",
+            queries={"user_id": user_id},
+        )
+    except BackendError as e:
+        logger.warning(f"v3 connect: getMyTeams failed user={user_id} err={e}")
+        return None
+    return {str(t.get("teamId")) for t in (my_teams or []) if isinstance(t, dict)}
+
+
+def _fetch_channels(access_token, user_id):
+    """The caller's `[(kind, id), ...]`, or None when the API did not answer."""
+    try:
+        response = django_call(access_token=access_token, method=get, url="api/v3/channels/")
+    except BackendError as e:
+        logger.error(f"v3 connect: failed to fetch channel list user={user_id} err={e}")
+        return None
+    channels = response.get("channels", []) if isinstance(response, dict) else []
+    return [
+        (ch.get("kind"), ch.get("id"))
+        for ch in channels
+        if ch.get("kind") is not None and ch.get("id") is not None
+    ]
+
+
+def _replay(access_token, channels, since, send, user_id, keep_checkpoint=False):
+    """Send `resync.batch` for each of `channels` with something newer than `since`.
+
+    `keep_checkpoint` leaves out the envelope's `server_time`, so the client takes the
+    rows without moving its sync checkpoint: for a replay whose `since` is this server's
+    own guess, anything older that the client never fetched must stay fetchable.
+    Returns `(replayed, errors)`.
+    """
+    replayed = errors = 0
+    for _kind, cid in channels:
+        try:
+            envelopes = [
+                django_call(
+                    access_token=access_token,
+                    method=get,
+                    url=f"api/v3/channels/{cid}/{stream}/",
+                    queries={"since": since},
+                )
+                for stream in ("messages", "threads")
+            ]
+            envelope = _merge_envelope_per_channel(*envelopes)
+            if keep_checkpoint:
+                envelope.update(server_time=None, force_full_reload=False)
+            # Only emit if there's actual data to replay — saves
+            # a no-op roundtrip on every channel for clients that
+            # are reconnecting after a clean idle period.
+            data = envelope.get("data") or {}
+            if (
+                data.get("messages")
+                or data.get("thread_messages")
+                or data.get("deletes")
+                or envelope.get("force_full_reload")
+            ):
+                send("resync.batch", {"channel_id": cid, "envelope": envelope})
+                replayed += 1
+        except BackendError as e:
+            logger.warning(
+                f"v3 connect resync partial failure channel={cid} err={e} user={user_id}"
+            )
+            send("resync.error", {"channel_id": cid, "error": str(e)})
+            errors += 1
+    return replayed, errors
+
+
+def _join_channels_later(socketio, namespace, sid, user_id, since):
+    """The channel list did not arrive at connect: join once it does, then catch up."""
+    found = []
+
+    def fetch(access_token):
+        channels = _fetch_channels(access_token, user_id)
+        if channels is None:
+            return None
+        found[:] = channels
+        return [room_for_channel(kind, cid) for kind, cid in channels]
+
+    def catch_up(access_token):
+        # Only the chats the API says changed. Without that answer nothing is replayed:
+        # two calls for every chat is too much to ask of an API that was just failing.
+        verdict = changed_channel_ids(django_call, access_token, since)
+        if verdict is None:
+            return
+        changed = [(kind, cid) for kind, cid in found if str(cid) in verdict[0]]
+
+        def send(event, data):
+            socketio.emit(event, data, to=sid, namespace=namespace)
+
+        _replay(
+            access_token,
+            changed[:MAX_CHANNELS_PER_RESYNC],
+            since,
+            send,
+            user_id,
+            keep_checkpoint=True,
+        )
+
+    join_rooms_later(socketio, namespace, sid, "v3 connect channels", fetch, catch_up)
 
 
 def register_connect_events(socketio, namespace):
@@ -136,59 +254,45 @@ def register_connect_events(socketio, namespace):
         # the token-derived id (NOT the raw client arg) so the membership
         # set is authoritative.
         if team_id:
-            try:
-                my_teams = django_call(
-                    access_token=access_token,
-                    method=get,
-                    url="api/v2/team/getMyTeams/",
-                    queries={"user_id": auth_user_id},
-                )
-            except BackendError as e:
-                logger.warning(f"v3 connect: getMyTeams failed sid={sid} err={e}")
-                my_teams = None
-            member_team_ids = {
-                str(t.get("teamId")) for t in (my_teams or []) if isinstance(t, dict)
-            }
-            if str(team_id) in member_team_ids:
-                join_room(room_for_team(team_id))
-            else:
+
+            def fetch_team_room(token):
+                member_team_ids = _fetch_my_teams(token, auth_user_id)
+                if member_team_ids is None:
+                    return None
+                if str(team_id) in member_team_ids:
+                    return [room_for_team(team_id)]
                 logger.warning(
                     f"v3 connect: teamId not a member — skipping team room "
                     f"sid={sid} user={auth_user_id} claimed_team={team_id}"
                 )
+                return []
+
+            team_rooms = fetch_team_room(access_token)
+            if team_rooms is None:
+                join_rooms_later(socketio, namespace, sid, "v3 connect team", fetch_team_room)
+            else:
+                for room in team_rooms:
+                    join_room(room)
 
         # Auto-join every channel the user is currently a member of.
         # Channel list is authoritative — if Django says the user isn't
         # a member, we don't join the room. This is the authz boundary
         # for read events (member-only broadcasts can't reach non-members
         # because they're not in the room).
-        try:
-            response = django_call(
-                access_token=access_token,
-                method=get,
-                url="api/v3/channels/",
+        since = request.args.get("since")
+        connected_at = datetime.now(timezone.utc)
+        joined_channels = _fetch_channels(access_token, auth_user_id)
+        if joined_channels is None:
+            # The socket stays connected and the list is asked again.
+            late_since = since or (connected_at - LATE_JOIN_SINCE_MARGIN).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
             )
-        except BackendError as e:
-            logger.error(
-                f"v3 connect: failed to fetch channel list "
-                f"user={user_id} team={team_id} err={e}"
-            )
-            # The socket stays connected — the client can still
-            # `channel.subscribe` manually to recover. But we surface
-            # the failure so the FE knows live updates may be missing.
+            _join_channels_later(socketio, namespace, sid, auth_user_id, late_since)
             return True
 
-        channels = response.get("channels", []) if isinstance(response, dict) else []
-        joined = 0
-        joined_channels = []  # [(kind, id), ...] for reconnect-resync below
-        for ch in channels:
-            kind = ch.get("kind")
-            cid = ch.get("id")
-            if kind is None or cid is None:
-                continue
+        for kind, cid in joined_channels:
             join_room(room_for_channel(kind, cid))
-            joined_channels.append((kind, cid))
-            joined += 1
+        joined = len(joined_channels)
 
         # Reconnect-resync: if the client supplied `?since=<ISO>`, replay
         # missed events per channel via `resync.batch` envelopes. Mirrors
@@ -200,12 +304,10 @@ def register_connect_events(socketio, namespace):
         # Capped at `MAX_CHANNELS_PER_RESYNC` channels — beyond that, the
         # client should fall back to per-channel REST delta sync (the
         # auto-rejoin above keeps the live stream working for new events).
-        since = request.args.get("since")
         replayed = 0
         replay_errors = 0
         asked = 0
         if since and joined_channels:
-            queries = {"since": since}
             to_replay = joined_channels[:MAX_CHANNELS_PER_RESYNC]
             # Ask once which chats changed, and replay only those (MIP-2734): a reconnect after a short
             # blip used to cost two calls for every chat, one chat after another, to find nothing. If the
@@ -227,49 +329,7 @@ def register_connect_events(socketio, namespace):
                     if str(cid) not in known or str(cid) in changed
                 ]
             asked = len(to_replay)
-            for kind, cid in to_replay:
-                try:
-                    messages_env = django_call(
-                        access_token=access_token,
-                        method=get,
-                        url=f"api/v3/channels/{cid}/messages/",
-                        queries=queries,
-                    )
-                    threads_env = django_call(
-                        access_token=access_token,
-                        method=get,
-                        url=f"api/v3/channels/{cid}/threads/",
-                        queries=queries,
-                    )
-                    envelope = _merge_envelope_per_channel(messages_env, threads_env)
-                    # Only emit if there's actual data to replay — saves
-                    # a no-op roundtrip on every channel for clients that
-                    # are reconnecting after a clean idle period.
-                    data = envelope.get("data") or {}
-                    if (
-                        data.get("messages")
-                        or data.get("thread_messages")
-                        or data.get("deletes")
-                        or envelope.get("force_full_reload")
-                    ):
-                        emit(
-                            "resync.batch",
-                            {
-                                "channel_id": cid,
-                                "envelope": envelope,
-                            },
-                        )
-                        replayed += 1
-                except BackendError as e:
-                    logger.warning(
-                        f"v3 connect resync partial failure "
-                        f"channel={cid} err={e} user={user_id}"
-                    )
-                    emit(
-                        "resync.error",
-                        {"channel_id": cid, "error": str(e)},
-                    )
-                    replay_errors += 1
+            replayed, replay_errors = _replay(access_token, to_replay, since, emit, user_id)
 
         logger.info(
             f"v3 connect ok sid={sid} user={user_id} team={team_id} "
