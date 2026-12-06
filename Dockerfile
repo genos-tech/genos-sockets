@@ -1,7 +1,7 @@
 # Production image for genos-sockets (Flask + Socket.IO, gevent).
 #
 # THIS IS WHAT PRODUCTION RUNS: Railway finds a file named `Dockerfile` and
-# builds from it, although railway.toml says NIXPACKS (build logs and
+# builds from it, whatever builder the service settings name (build logs and
 # deployment records read 2026-11-29, MIP-2635). It mirrors genos-api/Dockerfile
 # (python:3.11-slim + pipenv sync) but runs `python app.py` (socketio.run +
 # gevent), NOT gunicorn. app.py reads $PORT, binds 0.0.0.0, and exposes a

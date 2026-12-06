@@ -121,7 +121,7 @@ CORS(
 # Access-Control-Allow-Origin — byte-shape identical to the service being
 # unreachable — and engineio's own rejection log is ERROR only for the first
 # refused origin per process, INFO for every one after it. Module level, not in
-# __main__: railway.toml runs `python app.py` so both would fire in production,
+# __main__: Railway runs `python app.py` so both would fire in production,
 # but module level is also exercised by CI's `python -c "import app"` smoke and
 # by any future WSGI import. Level is WARNING for the shapes that are outages
 # (unset -> localhost-only, wildcard, empty list, pattern entries, entries
