@@ -3,12 +3,12 @@
 # THIS IS WHAT PRODUCTION RUNS: Railway finds a file named `Dockerfile` and
 # builds from it, whatever builder the service settings name (build logs and
 # deployment records read 2026-11-29, MIP-2635). It mirrors genos-api/Dockerfile
-# (python:3.11-slim + pipenv sync) but runs `python app.py` (socketio.run +
+# (python:3.13-slim + pipenv sync) but runs `python app.py` (socketio.run +
 # gevent), NOT gunicorn. app.py reads $PORT, binds 0.0.0.0, and exposes a
 # /health route.
-# python:3.11-slim, pinned by digest (MIP-2269): a re-tagged image cannot change
+# python:3.13-slim, pinned by digest (MIP-2269): a re-tagged image cannot change
 # what we build on. Dependabot (docker) moves the digest when the tag is rebuilt.
-FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

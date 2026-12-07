@@ -1,6 +1,6 @@
 # genos-sockets (Flask Socket.IO) — verified from this repo's imports + app.py runtime.
 # Runs via `python app.py` (socketio.run + gevent), NOT gunicorn.
-# Python 3.11 (matches CI/Docker).
+# Python 3.13 (matches CI/Docker).
 #
 # Every package is pinned (MIP-750). Bump one with `pipenv upgrade "<pkg>==<version>"`,
 # which re-resolves only that package and its dependencies. A bare `pipenv lock` also
@@ -29,4 +29,4 @@ certifi = ">=2026.10.19"                    # via requests
 pytest = "==9.2.0"
 
 [requires]
-python_version = "3.11"
+python_version = "3.13"
