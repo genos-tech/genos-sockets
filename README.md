@@ -6,7 +6,7 @@ heartbeats. It authenticates clients with JWT and calls the Django backend
 ([genos-api](https://github.com/genos-tech/genos-api)) for the actual data
 operations, then broadcasts the results over Socket.IO rooms.
 
-- **Runtime:** Python 3.11, Flask, Flask-SocketIO
+- **Runtime:** Python 3.13, Flask, Flask-SocketIO
 - **Concurrency:** gevent (`monkey.patch_all()` at the very top of `app.py`);
   falls back to threading async mode if gevent isn't installed
 - **AuthN:** JWT (Flask-JWT-Extended), shared secret with genos-api
