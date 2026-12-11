@@ -25,6 +25,7 @@ import time
 
 from flask_socketio import ConnectionRefusedError
 
+from utils import cloudflare
 from utils.custom_logger import CustomLogger
 
 logger = CustomLogger.setup_logger()
@@ -116,12 +117,16 @@ def client_ip(request):
     `X-Forwarded-For` is a list each proxy appends to, and the client can write
     the front of it; only the entries our own proxy added are trustworthy. With
     N trusted hops the real client is the Nth entry from the right.
+
+    With Cloudflare in front, the last entry is a Cloudflare edge shared by many
+    visitors, so the address Cloudflare reports is used instead.
     """
     hops = _env_number(ENV_TRUSTED_PROXY_HOPS, DEFAULT_TRUSTED_PROXY_HOPS)
     forwarded = request.headers.get("X-Forwarded-For", "")
     parts = [p.strip() for p in forwarded.split(",") if p.strip()]
     if hops > 0 and len(parts) >= hops:
-        return parts[-hops][:64]
+        visitor = cloudflare.visitor_address(parts[-1], request.headers.get("CF-Connecting-IP"))
+        return visitor or parts[-hops][:64]
     return (request.remote_addr or "unknown")[:64]
 
 
