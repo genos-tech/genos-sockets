@@ -45,6 +45,7 @@ Read in `config/config.py` and `app.py`:
 | `SOCKETS_MAX_CONNECTIONS_PER_IP` | `100` | Open sockets per client address, counted before the token is checked. `0` = off. |
 | `SOCKETS_BAD_TOKEN_TTL_SECONDS` | `30` | How long a token genos-api answered 401/403 for is refused without asking again (only its hash is kept). `0` = off. |
 | `SOCKETS_TRUSTED_PROXY_HOPS` | `1` | Proxies in front of this service; the client address is the `X-Forwarded-For` entry that many places from the right. |
+| `TRUST_CLOUDFLARE_IP` | `1` | When the last `X-Forwarded-For` entry is a Cloudflare address, the per-address limit counts `CF-Connecting-IP` instead. No effect without Cloudflare in front; `0` = off. The range list is in `utils/cloudflare.py`; compare it monthly with `python scripts/check_cloudflare_ranges.py`. |
 
 There is no JWT key: this service never verifies a token itself. Every event
 forwards the client's bearer token to genos-api, which does.
