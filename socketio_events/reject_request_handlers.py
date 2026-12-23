@@ -12,7 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from utils.inbox_refusal import is_refused, tell_refused
+from utils.inbox_refusal import answered_here, is_refused, tell_refused
 from utils.inbox_sender import sender_fields
 
 logger = CustomLogger.setup_logger()
@@ -124,7 +124,7 @@ def _handle_reject(data, config):
     ]
 
     sender_id = request_handled_msg_response.get("sender")
-    if sender_id:
+    if sender_id and answered_here(request_handled_msg_response):
         rejected_msg_response = http_request_with_token(
             access_token=access_token,
             method=methodType.POST,
@@ -137,6 +137,13 @@ def _handle_reject(data, config):
                 "item_type": 0,
             },
         )
+        if is_refused(rejected_msg_response, "data"):
+            logger.error(
+                f"reject_{config['log_label']}_request notice failed for item={item_id}: "
+                f"{describe_response(rejected_msg_response)}"
+            )
+            tell_refused(item_id, "Rejected, but the notice could not be sent.")
+            return
 
         send_body = {
             "wsType": "inbox",

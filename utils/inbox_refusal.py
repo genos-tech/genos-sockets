@@ -18,6 +18,12 @@ def is_refused(response, *required: str) -> bool:
     )
 
 
+def answered_here(response) -> bool:
+    """Did this call answer the request? genos-api says `answeredNow: false` when the request
+    was answered before, and the requester is then not told (again)."""
+    return response.get("answeredNow") is not False
+
+
 def tell_refused(item_id, message: str) -> None:
     """Tell the sender's client, and have their app read its Inbox again.
 

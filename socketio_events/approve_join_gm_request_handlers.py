@@ -109,6 +109,7 @@ def register_approve_join_gm_request_events(socketio):
                 "gm_name": prj_join_response["gmName"],
             }
 
+            notice_failed = False
             approved_msg_response = http_request_with_token(
                 access_token=access_token,
                 method=methodType.POST,
@@ -122,36 +123,42 @@ def register_approve_join_gm_request_events(socketio):
                     "item_optionals": item_optionals,
                 },
             )
-
-            # To requestor
-            send_body = {
-                "wsType": "inbox",
-                "alreadyExist": False,
-                "data": {
-                    "itemId": item_id,
-                    "itemBody": approved_msg_response["data"]["itemBody"],
-                    "itemType": approved_msg_response["data"]["itemType"],
-                    "isRead": approved_msg_response["data"]["isRead"],
-                    "tsSent": approved_msg_response["data"]["tsSent"],
-                    **sender_fields(approved_msg_response["data"]),
-                    # The client stores this payload verbatim, so anything
-                    # omitted here is missing from the live card until a full
-                    # refetch. Falls back to what we sent, so the notice still
-                    # links on an API that predates the echo.
-                    "itemOptionals": approved_msg_response["data"].get(
-                        "itemOptionals", item_optionals
-                    ),
-                },
-                "receiver": prj_join_response["attendee"],
-            }
-            send(
-                send_body,
-                to=prj_join_response["attendee"],
-                callback=acknowledge,
-            )
-            logger.debug(
-                f"sent inbox to requestor {send_body['receiver']} item={send_body['data']['itemId']}"
-            )
+            if is_refused(approved_msg_response, "data"):
+                logger.error(
+                    f"approve_join_gm_request notice failed for item={item_id}: "
+                    f"{describe_response(approved_msg_response)}"
+                )
+                notice_failed = True
+            else:
+                # To requestor
+                send_body = {
+                    "wsType": "inbox",
+                    "alreadyExist": False,
+                    "data": {
+                        "itemId": item_id,
+                        "itemBody": approved_msg_response["data"]["itemBody"],
+                        "itemType": approved_msg_response["data"]["itemType"],
+                        "isRead": approved_msg_response["data"]["isRead"],
+                        "tsSent": approved_msg_response["data"]["tsSent"],
+                        **sender_fields(approved_msg_response["data"]),
+                        # The client stores this payload verbatim, so anything
+                        # omitted here is missing from the live card until a full
+                        # refetch. Falls back to what we sent, so the notice still
+                        # links on an API that predates the echo.
+                        "itemOptionals": approved_msg_response["data"].get(
+                            "itemOptionals", item_optionals
+                        ),
+                    },
+                    "receiver": prj_join_response["attendee"],
+                }
+                send(
+                    send_body,
+                    to=prj_join_response["attendee"],
+                    callback=acknowledge,
+                )
+                logger.debug(
+                    f"sent inbox to requestor {send_body['receiver']} item={send_body['data']['itemId']}"
+                )
 
             # To approver
             request_handled_msg_response = http_request_with_token(
@@ -195,6 +202,8 @@ def register_approve_join_gm_request_events(socketio):
             logger.debug(
                 f"sent inbox to approver {send_body['receiver']} item={send_body['data']['itemId']}"
             )
+            if notice_failed:
+                tell_refused(item_id, "Approved, but the notice could not be sent.")
 
             # NOTE: the legacy "Has joined" broadcast to the `gm-{gmId}`
             # socket room was removed in the v3 cutover — those rooms no

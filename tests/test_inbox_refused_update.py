@@ -73,46 +73,47 @@ REJECTIONS = (
 )
 
 
-class RefusedAnswerTest(unittest.TestCase):
-    def _run(self, event, module, register, answers):
-        app = Flask(__name__)
-        app.config["SECRET_KEY"] = "test-secret"
-        app.config["TESTING"] = True
-        sio = SocketIO(app, cors_allowed_origins="*")
-        register(sio)
+def run_inbox_event(event, module, register, answers):
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = "test-secret"
+    app.config["TESTING"] = True
+    sio = SocketIO(app, cors_allowed_origins="*")
+    register(sio)
 
-        @sio.on("connect", namespace="/v3")
-        def join_user_room(auth=None):
-            join_room("user:u1")
+    @sio.on("connect", namespace="/v3")
+    def join_user_room(auth=None):
+        join_room("user:u1")
 
-        kwargs = {
-            "query_string": "userId=u1&teamId=t1",
-            "headers": {"Authorization": "Bearer tok"},
-        }
-        patches = [
-            patch(f"{module}.send"),
-            patch(f"{module}.http_request_with_token", side_effect=answers),
+    kwargs = {
+        "query_string": "userId=u1&teamId=t1",
+        "headers": {"Authorization": "Bearer tok"},
+    }
+    patches = [
+        patch(f"{module}.send"),
+        patch(f"{module}.http_request_with_token", side_effect=answers),
+    ]
+    if module == TEAM:
+        patches += [
+            patch(f"{module}.resolve_verified_user", return_value=VerifiedUser("u1", "n", "e")),
+            patch(f"{module}.resolve_team_name", return_value="Team"),
         ]
-        if module == TEAM:
-            patches += [
-                patch(f"{module}.resolve_verified_user", return_value=VerifiedUser("u1", "n", "e")),
-                patch(f"{module}.resolve_team_name", return_value="Team"),
-            ]
-        mocks = [p.start() for p in patches]
-        try:
-            client = sio.test_client(app, **kwargs)
-            v3 = sio.test_client(app, namespace="/v3", **kwargs)
-            client.emit(event, {"item_id": 7})
-            received = client.get_received()
-            nudged = v3.get_received("/v3")
-            client.disconnect()
-            v3.disconnect(namespace="/v3")
-        finally:
-            for p in patches:
-                p.stop()
-        send, http = mocks[0], mocks[1]
-        return send, http, received, nudged
+    mocks = [p.start() for p in patches]
+    try:
+        client = sio.test_client(app, **kwargs)
+        v3 = sio.test_client(app, namespace="/v3", **kwargs)
+        client.emit(event, {"item_id": 7})
+        received = client.get_received()
+        nudged = v3.get_received("/v3")
+        client.disconnect()
+        v3.disconnect(namespace="/v3")
+    finally:
+        for p in patches:
+            p.stop()
+    send, http = mocks[0], mocks[1]
+    return send, http, received, nudged
 
+
+class RefusedAnswerTest(unittest.TestCase):
     def _assert_told(self, received, nudged):
         self.assertEqual([m["name"] for m in received], ["request_error"])
         self.assertEqual(received[0]["args"][0]["itemId"], 7)
@@ -123,7 +124,7 @@ class RefusedAnswerTest(unittest.TestCase):
         module = "socketio_events.reject_request_handlers"
         for event in REJECTIONS:
             with self.subTest(event=event):
-                send, http, received, nudged = self._run(
+                send, http, received, nudged = run_inbox_event(
                     event, module, register_reject_request_events, [REFUSED]
                 )
 
@@ -134,7 +135,7 @@ class RefusedAnswerTest(unittest.TestCase):
     def test_a_refused_approval_stops_there(self):
         for event, module, register, _ in APPROVALS:
             with self.subTest(event=event):
-                send, http, received, nudged = self._run(event, module, register, [REFUSED])
+                send, http, received, nudged = run_inbox_event(event, module, register, [REFUSED])
 
                 self._assert_told(received, nudged)
                 send.assert_not_called()
@@ -143,7 +144,7 @@ class RefusedAnswerTest(unittest.TestCase):
     def test_a_refused_update_after_an_approval_sends_the_approver_no_card(self):
         for event, module, register, approved in APPROVALS:
             with self.subTest(event=event):
-                send, _, received, nudged = self._run(
+                send, _, received, nudged = run_inbox_event(
                     event, module, register, [approved, NOTICE, REFUSED]
                 )
 
