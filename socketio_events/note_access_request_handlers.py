@@ -141,6 +141,7 @@ def register_approve_note_access_request_events(socketio):
             },
         ]
 
+        notice_failed = False
         approved_msg_response = http_request_with_token(
             access_token=access_token,
             method=methodType.POST,
@@ -153,23 +154,29 @@ def register_approve_note_access_request_events(socketio):
                 "item_type": 0,
             },
         )
-
-        # To requestor
-        send_body = {
-            "wsType": "inbox",
-            "alreadyExist": False,
-            "data": {
-                "itemId": item_id,
-                "itemBody": approved_msg_response["data"]["itemBody"],
-                "itemType": approved_msg_response["data"]["itemType"],
-                "isRead": approved_msg_response["data"]["isRead"],
-                "tsSent": approved_msg_response["data"]["tsSent"],
-                **sender_fields(approved_msg_response["data"]),
-            },
-            "receiver": grant_response["attendee"],
-        }
-        send(send_body, to=grant_response["attendee"], callback=acknowledge)
-        logger.debug(f"sent inbox to requestor {send_body['receiver']} item={item_id}")
+        if is_refused(approved_msg_response, "data"):
+            logger.error(
+                f"approve_note_access_request notice failed for item={item_id}: "
+                f"{describe_response(approved_msg_response)}"
+            )
+            notice_failed = True
+        else:
+            # To requestor
+            send_body = {
+                "wsType": "inbox",
+                "alreadyExist": False,
+                "data": {
+                    "itemId": item_id,
+                    "itemBody": approved_msg_response["data"]["itemBody"],
+                    "itemType": approved_msg_response["data"]["itemType"],
+                    "isRead": approved_msg_response["data"]["isRead"],
+                    "tsSent": approved_msg_response["data"]["tsSent"],
+                    **sender_fields(approved_msg_response["data"]),
+                },
+                "receiver": grant_response["attendee"],
+            }
+            send(send_body, to=grant_response["attendee"], callback=acknowledge)
+            logger.debug(f"sent inbox to requestor {send_body['receiver']} item={item_id}")
 
         # To approver — flip the request card to "approved".
         request_handled_msg_response = http_request_with_token(
@@ -207,3 +214,5 @@ def register_approve_note_access_request_events(socketio):
         }
         send(send_body, to=connected_user_id, callback=acknowledge)
         logger.debug(f"sent inbox to approver {connected_user_id} item={item_id}")
+        if notice_failed:
+            tell_refused(item_id, "Approved, but the notice could not be sent.")
