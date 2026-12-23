@@ -136,8 +136,9 @@ def django_call(
             body = response.json()
         except ValueError:
             body = None
-        # Asked of what was really answered, before the text stands in for it.
-        api_refusal = _is_api_refusal(body)
+        # Asked of what was really answered, before the text stands in for it. Only a 403
+        # or 404 is told apart: a client reads it before it gives up on a request.
+        api_refusal = _is_api_refusal(body) if response.status_code in (403, 404) else None
         if not isinstance(body, dict):
             body = {"detail": response.text}
         msg = body.get("error") or body.get("detail") or f"HTTP {response.status_code}"

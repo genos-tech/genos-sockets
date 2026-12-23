@@ -42,7 +42,7 @@ def err_ack(code, message, correlation_id=None, api_refusal=None):
     "BACKEND_ERROR", "VALIDATION_FAILED"). `message` is human-readable
     detail. The frontend keys error toasts off `code`, not `message`.
 
-    `api_refusal` is left out unless an HTTP answer failed (see `BackendError`).
+    `api_refusal` is left out unless an HTTP 403 or 404 was answered (see `BackendError`).
     """
     ack = {"ok": False, "code": code, "message": message}
     if api_refusal is not None:
@@ -185,9 +185,9 @@ class BackendError(Exception):
     "..."}` return dicts, which handlers then mishandled as success. This
     exception type is the structural fix.
 
-    `api_refusal` is set when the failure was an HTTP answer: True when its body
-    is one genos-api writes to refuse a request, False when it is anything else
-    (a proxy's or a hosting platform's answer). None when there was no answer.
+    `api_refusal` is set when the failure was an HTTP 403 or 404: True when its
+    body is one genos-api writes to refuse a request, False when it is anything
+    else (a proxy's or a hosting platform's answer). None for every other failure.
     """
 
     def __init__(self, message, api_refusal=None):

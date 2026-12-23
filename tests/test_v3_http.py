@@ -9,7 +9,7 @@ There is no SocketIO app, no test client, and no connect harness here —
 Key branches covered (each maps to a real branch in the source):
   * non-2xx response            -> BackendError with `"{status}: {detail}"`
   * non-2xx with non-JSON body  -> BackendError off `response.text`
-  * `api_refusal`               -> whether the API wrote the failed answer
+  * `api_refusal`               -> on a 403 / 404, whether the API wrote the answer
   * 204 / empty 2xx body        -> None
   * non-JSON 2xx body           -> BackendError "Django returned non-JSON 2xx"
   * sole `{"error": ...}` 2xx   -> BackendError (str(error), no status prefix)
@@ -102,7 +102,7 @@ class TestDjangoCallErrors(unittest.TestCase):
 
 
 class TestDjangoCallApiRefusal(unittest.TestCase):
-    """`api_refusal` says whether a failed answer is one the API writes."""
+    """`api_refusal` says whether a 403 or 404 is one the API writes."""
 
     def _refused(self, status_code, *, json_value=None, json_error=False, text=""):
         resp = _make_response(
@@ -153,6 +153,12 @@ class TestDjangoCallApiRefusal(unittest.TestCase):
     def test_a_json_list_is_still_a_backend_error(self):
         error = self._refused(400, json_value=["Too long."], text='["Too long."]')
         self.assertEqual(str(error), '400: ["Too long."]')
+
+    def test_other_statuses_say_nothing(self):
+        for status_code in (400, 401, 409, 429, 500, 502):
+            with self.subTest(status_code=status_code):
+                error = self._refused(status_code, json_value={"error": "no"})
+                self.assertIsNone(error.api_refusal)
 
     def test_no_answer_says_nothing(self):
         with mock.patch.object(_http, "_session") as sess:
