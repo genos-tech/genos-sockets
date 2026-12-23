@@ -1,0 +1,108 @@
+"""genos-api may refuse a request to join a team, project or group chat (MIP-3476).
+
+`http_request_with_token` returns a refusal as `{"error": ...}`. The handler must not read it as
+the filed request: it tells the sender's client and sends nothing else.
+
+The clients are real Socket.IO test clients, so an exception in a handler fails the test.
+"""
+
+import unittest
+from unittest.mock import patch
+
+from flask import Flask
+from flask_socketio import SocketIO
+
+from socketio_events.join_gm_request_handlers import register_join_gm_request_events
+from socketio_events.join_project_request_handlers import register_join_project_request_events
+from socketio_events.join_team_request_handlers import register_join_team_request_events
+from utils.verified_identity import VerifiedUser
+
+REFUSED = {"error": "404 Client Error: Not Found for url: http://api/inbox/"}
+FILED = {"data": {}, "receiver": "approver"}
+NOTICE = {"data": {}, "receiver": "u1"}
+
+# event, module, registrar, payload
+REQUESTS = (
+    (
+        "join_team_request",
+        "socketio_events.join_team_request_handlers",
+        register_join_team_request_events,
+        {"joiningTeamId": "t2", "joiningTeamName": "T"},
+    ),
+    (
+        "join_project_request",
+        "socketio_events.join_project_request_handlers",
+        register_join_project_request_events,
+        {"joiningProjectId": 5, "joiningProjectName": "P"},
+    ),
+    (
+        "join_gm_request",
+        "socketio_events.join_gm_request_handlers",
+        register_join_gm_request_events,
+        {"joiningGMId": "c9", "joiningGMName": "G"},
+    ),
+)
+
+
+def run_request(event, module, register, payload, answers):
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = "test-secret"
+    app.config["TESTING"] = True
+    sio = SocketIO(app, cors_allowed_origins="*")
+    register(sio)
+
+    with (
+        patch(f"{module}.send") as send,
+        patch(f"{module}.http_request_with_token", side_effect=answers) as http,
+        patch(f"{module}.resolve_verified_user", return_value=VerifiedUser("u1", "n", "e")),
+    ):
+        client = sio.test_client(
+            app,
+            query_string="userId=u1&teamId=t1",
+            headers={"Authorization": "Bearer tok"},
+        )
+        # The web app asks for an acknowledgement, and files its "request sent" notice on it.
+        ack = client.emit(event, payload, callback=True)
+        received = client.get_received()
+        client.disconnect()
+    return send, http, received, ack
+
+
+class JoinRequestRefusedTest(unittest.TestCase):
+    def test_a_refused_request_tells_the_sender_and_sends_nothing(self):
+        for event, module, register, payload in REQUESTS:
+            with self.subTest(event=event):
+                send, http, received, ack = run_request(event, module, register, payload, [REFUSED])
+
+                self.assertEqual([m["name"] for m in received], ["request_error"])
+                self.assertTrue(received[0]["args"][0]["message"])
+                send.assert_not_called()
+                self.assertEqual(http.call_count, 1)
+                self.assertIsNone(ack)
+
+    def test_a_filed_request_reaches_the_approver_and_the_sender(self):
+        for event, module, register, payload in REQUESTS:
+            with self.subTest(event=event):
+                send, _, received, ack = run_request(
+                    event, module, register, payload, [FILED, NOTICE]
+                )
+
+                self.assertEqual(received, [])
+                self.assertIsNotNone(ack)
+                self.assertEqual([c.kwargs["to"] for c in send.call_args_list], ["approver", "u1"])
+
+    def test_a_refused_notice_is_not_sent_to_the_sender(self):
+        for event, module, register, payload in REQUESTS:
+            with self.subTest(event=event):
+                send, _, received, ack = run_request(
+                    event, module, register, payload, [FILED, REFUSED]
+                )
+
+                # The request itself was filed, so the sender is not told that it failed.
+                self.assertEqual(received, [])
+                self.assertIsNotNone(ack)
+                self.assertEqual([c.kwargs["to"] for c in send.call_args_list], ["approver"])
+
+
+if __name__ == "__main__":
+    unittest.main()
