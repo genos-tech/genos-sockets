@@ -357,6 +357,66 @@ def build_messages_deleted(payload) -> tuple[str, str, dict] | None:
     )
 
 
+HUDDLE_PATH = "/internal/broadcast/huddle"
+# What happened to a huddle (a call inside a chat): the same names the app listens on.
+HUDDLE_EVENTS = ("huddle.started", "huddle.updated", "huddle.ended")
+# genos-api lets 25 people into a huddle; above that this is only a bound on the body.
+MAX_HUDDLE_PARTICIPANTS = 50
+# Two ids per person: 50 people are about 5 KB.
+MAX_HUDDLE_BODY_BYTES = 8192
+
+
+def build_huddle_push(payload) -> tuple[str, str, dict] | None:
+    """`(event name, room, data)` for a request body, or None if it is malformed (MIP-3529).
+
+    `{"event": "huddle.started"|"huddle.updated"|"huddle.ended", "huddleId": str,
+    "channelId": str, "channelKind": 1-4, "participants": [{"id": str, "userId": str}, ...]}`.
+
+    This is the one definition of the payload; genos-api's `realtime_push.push_huddle` sends
+    exactly it. `participants` is everyone in the call now, never a difference, so an event that
+    was missed is repaired by the next one. `id` is the person's id inside the call (the only
+    thing the media server knows them by) and `userId` is who that is, so the app can put its own
+    name and picture on it. An ended huddle has nobody in it. Ids only: no name or title is
+    relayed. The room comes from the channel fields.
+    """
+    from socketio_events_v3._helpers import room_for_channel
+
+    if not isinstance(payload, dict):
+        return None
+    event = payload.get("event")
+    huddle_id = payload.get("huddleId")
+    channel_id = payload.get("channelId")
+    kind = payload.get("channelKind")
+    people = payload.get("participants")
+    if not isinstance(event, str) or event not in HUDDLE_EVENTS:
+        return None
+    if not (_is_text_id(huddle_id) and _is_text_id(channel_id)):
+        return None
+    if not (isinstance(kind, int) and not isinstance(kind, bool) and 1 <= kind <= 4):
+        return None
+    if not isinstance(people, list) or len(people) > MAX_HUDDLE_PARTICIPANTS:
+        return None
+    if event == "huddle.ended" and people:
+        return None
+    participants = []
+    for person in people:
+        if not isinstance(person, dict):
+            return None
+        if not (_is_text_id(person.get("id")) and _is_text_id(person.get("userId"))):
+            return None
+        participants.append({"id": person["id"], "userId": person["userId"]})
+    return (
+        event,
+        room_for_channel(kind, channel_id),
+        {
+            "huddleId": huddle_id,
+            "channelId": channel_id,
+            "channelKind": kind,
+            "participants": participants,
+        },
+    )
+
+
 def rooms_to_leave(removal: dict) -> dict[str, list[str]]:
     """{namespace: rooms} the removed person's sockets must leave."""
     from socketio_events.connect_handlers import project_room
@@ -564,6 +624,36 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
             return jsonify({"error": "unauthorized"}), 401
 
         pushed = build_messages_deleted(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        event, room, data = pushed
+
+        socketio.emit(event, data, to=room, namespace=V3_NAMESPACE)
+        return jsonify({"ok": True}), 200
+
+    @app.post(HUDDLE_PATH)
+    def broadcast_huddle():
+        """A huddle started, someone came or went, or it ended (MIP-3529): send that event (ids
+        only) to the channel's `/v3` room, so the chat list shows "live" without a reload."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_HUDDLE_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_HUDDLE_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal huddle push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_huddle_push(request.get_json(silent=True))
         if pushed is None:
             return jsonify({"error": "invalid body"}), 400
         event, room, data = pushed
