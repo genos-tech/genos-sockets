@@ -5,9 +5,14 @@ sys.path.append("..")
 from flask import request
 from flask_socketio import emit, send
 
-from django_request_handlers.main_handler import http_request_with_token, methodType
+from django_request_handlers.main_handler import (
+    describe_response,
+    http_request_with_token,
+    methodType,
+)
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.inbox_refusal import is_refused
 from utils.verified_identity import resolve_verified_user
 
 logger = CustomLogger.setup_logger()
@@ -116,6 +121,13 @@ def register_join_gm_request_events(socketio):
                     },
                 },
             )
+            if is_refused(approver_response, "receiver"):
+                logger.error(f"join_gm_request failed: {describe_response(approver_response)}")
+                emit(
+                    "request_error",
+                    {"message": "Failed to send the request to join the group chat."},
+                )
+                return
             send(approver_response, to=approver_response["receiver"], callback=acknowledge)
             logger.debug(f"sent inbox to approver {approver_response.get('receiver')}")
 
@@ -171,5 +183,11 @@ def register_join_gm_request_events(socketio):
                     "item_type": 0,
                 },
             )
+            # The request is filed by now, so a refused notice is only logged.
+            if is_refused(requester_response, "data"):
+                logger.error(
+                    f"join_gm_request notice failed: {describe_response(requester_response)}"
+                )
+                return
             send(requester_response, to=connected_user_id, callback=acknowledge)
             logger.debug(f"sent inbox to requester {connected_user_id}")
