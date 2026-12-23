@@ -103,6 +103,29 @@ class JoinRequestRefusedTest(unittest.TestCase):
                 self.assertIsNotNone(ack)
                 self.assertEqual([c.kwargs["to"] for c in send.call_args_list], ["approver"])
 
+    def test_the_senders_notice_says_what_it_is(self):
+        # genos-frontend reads this marker to say the notice in the reader's language.
+        for event, kind, name in (
+            ("join_project_request", "project", "P"),
+            ("join_gm_request", "gm", "G"),
+        ):
+            with self.subTest(event=event):
+                request = next(r for r in REQUESTS if r[0] == event)
+                _, http, _, _ = run_request(*request, [FILED, NOTICE])
+
+                notice = http.call_args_list[1].kwargs
+                self.assertEqual(notice["url"], "inbox/")
+                self.assertEqual(notice["data"]["item_type"], 0)
+                # No routing id (project_id, gm_id): the card gets no link.
+                self.assertEqual(
+                    notice["data"]["item_optionals"],
+                    {"join_request_sent": {"kind": kind, "name": name}},
+                )
+                # The English body stays, for a client that does not read the marker.
+                words = [n["text"] for n in notice["data"]["item_body"][0]["content"]]
+                self.assertEqual(words[0][:28], "Has sent a request to join t")
+                self.assertEqual(words[1:], [name, "."])
+
 
 if __name__ == "__main__":
     unittest.main()

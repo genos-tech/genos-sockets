@@ -182,6 +182,9 @@ def register_join_gm_request_events(socketio):
                     "receiver_id": connected_user_id,
                     "item_body": item_body,
                     "item_type": 0,
+                    # genos-frontend says this notice in the reader's language from this
+                    # marker; the English body is for a client that does not read it.
+                    "item_optionals": {"join_request_sent": {"kind": "gm", "name": gm_name}},
                 },
             )
             # The request is filed by now, so a refused notice is only logged.
