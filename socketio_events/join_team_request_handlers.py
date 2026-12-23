@@ -122,7 +122,8 @@ def register_join_team_request_events(socketio):
             if is_refused(approver_response, "receiver"):
                 logger.error(f"join_team_request failed: {describe_response(approver_response)}")
                 emit("request_error", {"message": "Failed to send the request to join the team."})
-                return
+                # No acknowledgement: the web app files its "request sent" notice on one.
+                return socketio.server.not_handled
             send(approver_response, to=approver_response["receiver"], callback=acknowledge)
             logger.debug(f"sent inbox to approver {approver_response.get('receiver')}")
 

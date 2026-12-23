@@ -61,38 +61,46 @@ def run_request(event, module, register, payload, answers):
             query_string="userId=u1&teamId=t1",
             headers={"Authorization": "Bearer tok"},
         )
-        client.emit(event, payload)
+        # The web app asks for an acknowledgement, and files its "request sent" notice on it.
+        ack = client.emit(event, payload, callback=True)
         received = client.get_received()
         client.disconnect()
-    return send, http, received
+    return send, http, received, ack
 
 
 class JoinRequestRefusedTest(unittest.TestCase):
     def test_a_refused_request_tells_the_sender_and_sends_nothing(self):
         for event, module, register, payload in REQUESTS:
             with self.subTest(event=event):
-                send, http, received = run_request(event, module, register, payload, [REFUSED])
+                send, http, received, ack = run_request(event, module, register, payload, [REFUSED])
 
                 self.assertEqual([m["name"] for m in received], ["request_error"])
                 self.assertTrue(received[0]["args"][0]["message"])
                 send.assert_not_called()
                 self.assertEqual(http.call_count, 1)
+                self.assertIsNone(ack)
 
     def test_a_filed_request_reaches_the_approver_and_the_sender(self):
         for event, module, register, payload in REQUESTS:
             with self.subTest(event=event):
-                send, _, received = run_request(event, module, register, payload, [FILED, NOTICE])
+                send, _, received, ack = run_request(
+                    event, module, register, payload, [FILED, NOTICE]
+                )
 
                 self.assertEqual(received, [])
+                self.assertIsNotNone(ack)
                 self.assertEqual([c.kwargs["to"] for c in send.call_args_list], ["approver", "u1"])
 
     def test_a_refused_notice_is_not_sent_to_the_sender(self):
         for event, module, register, payload in REQUESTS:
             with self.subTest(event=event):
-                send, _, received = run_request(event, module, register, payload, [FILED, REFUSED])
+                send, _, received, ack = run_request(
+                    event, module, register, payload, [FILED, REFUSED]
+                )
 
                 # The request itself was filed, so the sender is not told that it failed.
                 self.assertEqual(received, [])
+                self.assertIsNotNone(ack)
                 self.assertEqual([c.kwargs["to"] for c in send.call_args_list], ["approver"])
 
 

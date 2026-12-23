@@ -126,7 +126,8 @@ def register_join_project_request_events(socketio):
                 emit(
                     "request_error", {"message": "Failed to send the request to join the project."}
                 )
-                return
+                # No acknowledgement: the web app files its "request sent" notice on one.
+                return socketio.server.not_handled
             send(approver_response, to=approver_response["receiver"], callback=acknowledge)
             logger.debug(f"sent inbox to approver {approver_response.get('receiver')}")
 
