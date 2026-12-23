@@ -64,6 +64,9 @@ Delivered to everyone in the conversation.
 | `channel.updated`             | title, avatar or settings change                                                                       |
 | `channel.member_added`        | someone joins                                                                                          |
 | `channel.member_removed`      | someone leaves or is removed (**also** sent to that user's room, so their client can drop the channel) |
+| `huddle.started`              | the first person is in a huddle (a call inside the chat)                                               |
+| `huddle.updated`              | someone came into or left the huddle                                                                   |
+| `huddle.ended`                | the huddle is over                                                                                     |
 | `typing`                      | transient typing indicator — never persisted, safe to drop                                             |
 
 In a chat that holds someone outside the team, the room copy of `message.created` and
@@ -71,6 +74,15 @@ In a chat that holds someone outside the team, the room copy of `message.created
 of that room send and each of their sockets in the room gets the same event with the full
 `mentions[]` instead, so each socket still receives it once (genos-api names them in the private `_member_mentions` key, which is
 never relayed). Messages genos-api pushes itself (`/internal/broadcast/message`) are not split.
+
+**`huddle.started` / `huddle.updated` / `huddle.ended`** (MIP-3529) carry `{huddleId, channelId,
+channelKind, participants: [{id, userId}]}`: ids only, no name and no title. `participants` is
+everyone in the call now (not a difference), so replace what you hold; it is empty in
+`huddle.ended`, and for a moment in `huddle.updated` when the last person leaves or reloads: show
+the huddle as live only while someone is in it. `id` is the person's id inside the call, which is
+all the media server knows about them; `userId` says who that is. Sent by genos-api through
+`/internal/broadcast/huddle`, never by a client. After a reconnect read the live huddles from
+genos-api again: a missed event is not repeated.
 
 ## User room
 

@@ -123,6 +123,16 @@ write commits, once per member.
   genos-api, which tells it that this service announces that chat itself (`channel.created`) and
   must not be told again. Deploy this service BEFORE genos-api: an older one sends no such header.
 
+`POST /internal/broadcast/huddle` (MIP-3529) tells a chat's members that a huddle (a call inside the
+chat) started, that someone came or went, or that it ended, so the chat list shows it live without
+a reload. genos-api calls this after the change commits.
+
+- Body: `{"event": "huddle.started"|"huddle.updated"|"huddle.ended", "huddleId", "channelId",
+  "channelKind": 1-4, "participants": [{"id", "userId"}]}` (max 8 KB, 50 people; empty for
+  `huddle.ended`). It sends that event with the other four fields to the `channel:<kind>:<id>` room
+  on `/v3`. Ids only: anything else in the body is dropped. Same auth as above; `413` over 8 KB.
+- Nothing calls it until genos-api has huddles switched on, so it can be deployed first.
+
 ## Running locally
 
 ```bash
