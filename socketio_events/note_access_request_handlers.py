@@ -12,6 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.inbox_refusal import is_refused, tell_refused
 from utils.inbox_sender import sender_fields
 
 logger = CustomLogger.setup_logger()
@@ -98,16 +99,12 @@ def register_approve_note_access_request_events(socketio):
             url="note/role/fromInbox/",
             data={"item_id": item_id},
         )
-        if (
-            not isinstance(grant_response, dict)
-            or "error" in grant_response
-            or not grant_response.get("attendee")
-        ):
+        if is_refused(grant_response, "attendee"):
             logger.error(
                 f"approve_note_access_request failed for item={item_id}: "
                 f"{describe_response(grant_response)}"
             )
-            emit("request_error", {"message": "Failed to approve the note access request."})
+            tell_refused(item_id, "Failed to approve the note access request.")
             return
 
         item_body = [
@@ -186,6 +183,13 @@ def register_approve_note_access_request_events(socketio):
                 "request_status": "approved",
             },
         )
+        if is_refused(request_handled_msg_response, "item_type", "ts_created_at"):
+            logger.error(
+                f"approve_note_access_request card update failed for item={item_id}: "
+                f"{describe_response(request_handled_msg_response)}"
+            )
+            tell_refused(item_id, "Failed to update the request card.")
+            return
 
         send_body = {
             "wsType": "inbox",

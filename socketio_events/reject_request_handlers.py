@@ -5,9 +5,14 @@ sys.path.append("..")
 from flask import request
 from flask_socketio import emit, send
 
-from django_request_handlers.main_handler import http_request_with_token, methodType
+from django_request_handlers.main_handler import (
+    describe_response,
+    http_request_with_token,
+    methodType,
+)
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.inbox_refusal import is_refused, tell_refused
 from utils.inbox_sender import sender_fields
 
 logger = CustomLogger.setup_logger()
@@ -60,6 +65,13 @@ def _handle_reject(data, config):
             "request_status": "rejected",
         },
     )
+    if is_refused(request_handled_msg_response, "item_type", "ts_created_at"):
+        logger.error(
+            f"reject_{config['log_label']}_request failed for item={item_id}: "
+            f"{describe_response(request_handled_msg_response)}"
+        )
+        tell_refused(item_id, f"Failed to reject the {config['log_label']} request.")
+        return
 
     # Send "handled" update to the approver
     send_body = {
