@@ -292,6 +292,17 @@ class TestWithAck(unittest.TestCase):
         self.assertEqual(ack, {"ok": False, "code": "BACKEND_ERROR", "message": "nope"})
 
     @patch("socketio_events_v3._helpers.logger")
+    def test_backend_error_ack_says_who_refused_when_it_is_known(self, mock_logger):
+        for api_refusal in (True, False):
+            with self.subTest(api_refusal=api_refusal):
+
+                @with_ack("message.send")
+                def handler(payload):
+                    raise BackendError("403: no", api_refusal=api_refusal)
+
+                self.assertIs(handler({})["api_refusal"], api_refusal)
+
+    @patch("socketio_events_v3._helpers.logger")
     def test_generic_exception_becomes_internal_ack_and_hides_detail(self, mock_logger):
         @with_ack("message.send")
         def handler(payload):

@@ -173,6 +173,13 @@ Key the UI off `code`, never off `message` — the text is for a human
 reading a log. Codes in use: `UNAUTHENTICATED`, `VALIDATION_FAILED`,
 `FORBIDDEN`, `BACKEND_ERROR`.
 
+A `BACKEND_ERROR` ack for a request the API answered with a failure starts
+`message` with the status (`"403: …"`) and carries `api_refusal`, a boolean:
+`true` when the body was one the API writes to refuse a request, `false` when it
+was anything else, such as a proxy's or a hosting platform's page. Try a `403` or
+`404` with `false` again later; it says nothing about the request. The field is
+absent when there was no answer at all.
+
 `correlation_id` is echoed back on both the ack and the resulting
 broadcast. That is what lets a sender match the server-confirmed message
 to its own optimistic copy instead of rendering it twice.

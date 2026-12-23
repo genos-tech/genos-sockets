@@ -23,7 +23,7 @@ suite first.
 import os
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from flask import Flask
 from flask_socketio import SocketIO
@@ -193,6 +193,33 @@ class TestAckEnvelope(unittest.TestCase):
         self.assertEqual(ack["code"], "BACKEND_ERROR")
         self.assertIn("boom", ack["message"])
         self.assertEqual(ack["correlation_id"], "send-1")
+        # No HTTP answer to speak of here, so nothing is said about who refused.
+        self.assertNotIn("api_refusal", ack)
+        client.disconnect(namespace="/v3")
+
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    @patch("socketio_events_v3._http._session")
+    def test_a_refused_send_says_whether_the_api_wrote_it(self, mock_session, mock_connect_call):
+        mock_connect_call.side_effect = _connect_dispatch(channels=[])
+        client = _v3_connect(self.sio, self.app)
+
+        for body, api_refusal in (
+            ({"detail": "Channel not found."}, True),
+            ({"message": "Application not found"}, False),
+        ):
+            with self.subTest(body=body):
+                mock_session.request.return_value = Mock(
+                    ok=False, status_code=404, **{"json.return_value": body}
+                )
+                ack = client.emit(
+                    "message.send",
+                    {"channel_id": "c-1", "body": [{"type": "p"}]},
+                    namespace="/v3",
+                    callback=True,
+                )
+                self.assertEqual(ack["code"], "BACKEND_ERROR")
+                self.assertTrue(ack["message"].startswith("404: "))
+                self.assertIs(ack["api_refusal"], api_refusal)
         client.disconnect(namespace="/v3")
 
 
