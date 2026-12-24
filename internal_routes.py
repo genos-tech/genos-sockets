@@ -113,6 +113,35 @@ INBOX_PATH = "/internal/broadcast/inbox"
 MAX_INBOX_BODY_BYTES = 1024
 
 
+APP_CARD_PATH = "/internal/broadcast/app-card"
+# A title, a line of text and an address.
+MAX_APP_CARD_BODY_BYTES = 8192
+
+
+def build_app_card(payload) -> tuple[str, dict] | None:
+    """`(user id, the card)` for a request body, or None if it is malformed.
+
+    `{"userId": str, "card": {"tag", "title", "body", "url", "icon"?}}`: the notification
+    genos-api would push to a browser, for the member's desktop app to show instead (MIP-3655).
+    `url` is a path inside Genos, never another site.
+    """
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("userId")
+    card = payload.get("card")
+    if not _is_text_id(user_id) or not isinstance(card, dict):
+        return None
+    tag, title, body, url = (card.get(key) for key in ("tag", "title", "body", "url"))
+    if not all(isinstance(value, str) for value in (tag, title, body, url)):
+        return None
+    if not tag or not title or not url.startswith("/") or url.startswith("//"):
+        return None
+    icon = card.get("icon")
+    if icon is not None and not isinstance(icon, str):
+        return None
+    return user_id, {"tag": tag, "title": title, "body": body, "url": url, "icon": icon}
+
+
 MESSAGE_PATH = "/internal/broadcast/message"
 # One serialized message. A task card is a few KB (its blocks, mentions, metadata); 128 KB is far
 # above that and still bounded.
@@ -567,6 +596,36 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         label="inbox",
         max_body_bytes=MAX_INBOX_BODY_BYTES,
     )
+
+    @app.post(APP_CARD_PATH)
+    def broadcast_app_card():
+        """A notification for the member's desktop app (MIP-3655): `app.card` to their `/v3` user
+        room. A browser that hears it does nothing with it."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_APP_CARD_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_APP_CARD_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal app-card push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_app_card(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        user_id, card = pushed
+
+        socketio.emit("app.card", card, to=f"user:{user_id}", namespace=V3_NAMESPACE)
+        return jsonify({"ok": True}), 200
 
     @app.post(MESSAGE_PATH)
     def broadcast_message():
