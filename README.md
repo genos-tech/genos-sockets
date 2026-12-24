@@ -61,7 +61,7 @@ Every call carries the person's own token, and with `SOCKETS_INTERNAL_SECRET` se
 `X-Genos-Timestamp` and `X-Genos-Signature` over `"<timestamp>." + "relay:" + <token>` (MIP-3628).
 The signature says the call was made here and gives no extra rights. genos-api then adds private
 keys to its answer, all starting with `_`: who in a room an event is for (`_only_to`,
-`_reply_counts`) and whether a new Inbox row is shown live (`_quiet`). They are taken out before
+`_reply_counts`, `_copies`) and whether a new Inbox row is shown live (`_quiet`). They are taken out before
 anything is sent on. Without the secret, or with a genos-api that does not know it, nothing changes.
 
 ## Internal routes (genos-api → this service)

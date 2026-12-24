@@ -79,7 +79,8 @@ A message can be on one person's own devices only (MIP-3628). The events about i
 `message.created` to `message_pin.removed`, and `channel.created` for a chat only one person has,
 then go to that person's sockets in the room and to nobody else; genos-api names them in the
 private `_only_to` key. When the people of a chat do not count the same replies,
-`message.reply_count_changed` carries each person's own number (private `_reply_counts` key).
+`message.reply_count_changed` carries each person's own number (private `_reply_counts` key), and `message.created` and
+`message.updated` each person's own fields (private `_copies` key).
 genos-api sends such keys only on a call this service signed (README, "Calls to genos-api").
 
 **`huddle.started` / `huddle.updated` / `huddle.ended`** (MIP-3529) carry `{huddleId, channelId,

@@ -76,6 +76,25 @@ class Rooms(unittest.TestCase):
         ),
     )
 
+    def test_fields_that_two_people_read_differently(self):
+        mine, theirs = {"attachments": ["a", "b"]}, {"attachments": ["a"]}
+        answer = {**MESSAGE, **mine, "_copies": {"all": theirs, "bob": mine}}
+        payload = {"channel_id": "c-1", "message_id": "m-1", "body": BODY, "correlation_id": "k"}
+        for name, event in (
+            ("message.send", "message.created"),
+            ("message.edit", "message.updated"),
+        ):
+            for members in ({}, {"_member_mentions": {"userIds": ["anna"], "mentions": ["g"]}}):
+                with self.subTest(name, members=members):
+                    ack = self.emit("message_handlers", name, payload, {**answer, **members})
+                    self.assertEqual(ack["data"]["attachments"], ["a", "b"])
+                    bob, phone, anna = (self.got(c) for c in (self.bob, self.phone, self.anna))
+                    self.assertEqual(bob[event]["attachments"], ["a", "b"])
+                    self.assertEqual(bob, phone)
+                    self.assertEqual(anna[event]["attachments"], ["a"])
+                    self.assertEqual(anna[event]["mentions"], ["g"] if members else [])
+                    self.assertNotIn('"_', json.dumps([bob, anna]))
+
     def test_every_event_about_a_message(self):
         payload = {
             "channel_id": "c-1",

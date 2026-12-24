@@ -42,22 +42,34 @@ def senders_copy(message, member_copy):
     return message
 
 
-def broadcast_to_chat(socketio, namespace, event, payload, room, member_copy, only_to=None):
+def broadcast_to_chat(
+    socketio, namespace, event, payload, room, member_copy, only_to=None, copies=None
+):
     """Send `event` to the chat's room, each socket once. `only_to`: see `emit_in_room`.
 
     In a chat that holds a guest the room copy names direct mentions only. `member_copy`
     (genos-api, MIP-2821) names the team members it left out and the mentions they read:
     their sockets IN THIS ROOM are skipped by the room send and get their own copy instead.
     A tab that left the chat (another team on screen) still gets nothing.
+
+    `copies` (genos-api, MIP-3628) does the same for the fields two people of a chat read
+    differently: `all` is what the room gets, and a user id what that person gets instead.
     """
-    if only_to is not None or not member_copy:
+    if only_to is not None or not (member_copy or copies):
         emit_in_room(socketio, namespace, event, payload, room, only_to)
         return
-    sids = own_sids(socketio.server.manager, namespace, room, member_copy["userIds"])
-    emit(event, payload, to=room, namespace=namespace, skip_sid=sids)
-    full = {**payload, "mentions": member_copy["mentions"]}
-    for sid in sids:
-        emit(event, full, to=sid, namespace=namespace)
+    own = {user_id: dict(fields) for user_id, fields in (copies or {}).items()}
+    shared = {**payload, **own.pop("all", {})}
+    for user_id in (member_copy or {}).get("userIds", ()):
+        own.setdefault(user_id, {})["mentions"] = member_copy["mentions"]
+    sids = {
+        sid: fields
+        for user_id, fields in own.items()
+        for sid in own_sids(socketio.server.manager, namespace, room, [user_id])
+    }
+    emit(event, shared, to=room, namespace=namespace, skip_sid=list(sids))
+    for sid, fields in sids.items():
+        emit(event, {**shared, **fields}, to=sid, namespace=namespace)
 
 
 def take_activities(message):
@@ -143,6 +155,7 @@ def register_message_events(socketio, namespace):
         activities = take_activities(message)
         member_copy = message.pop("_member_mentions", None)
         only_to = message.pop("_only_to", None)
+        copies = message.pop("_copies", None)
         # Everything else with a leading underscore goes too — see
         # `public_fields`. The named pop above stays because this handler
         # needs the value; the sweep is what makes the convention hold
@@ -170,6 +183,7 @@ def register_message_events(socketio, namespace):
             room_for_channel(kind, channel_id),
             member_copy,
             only_to,
+            copies,
         )
 
         # Per-recipient activity broadcast. Each `Activity` carries its
@@ -281,6 +295,7 @@ def register_message_events(socketio, namespace):
         )
         member_copy = updated.pop("_member_mentions", None)
         only_to = updated.pop("_only_to", None)
+        copies = updated.pop("_copies", None)
         updated = public_fields(updated)
 
         kind = updated.get("channelKind")
@@ -293,6 +308,7 @@ def register_message_events(socketio, namespace):
             room_for_channel(kind, cid),
             member_copy,
             only_to,
+            copies,
         )
 
         logger.info(
