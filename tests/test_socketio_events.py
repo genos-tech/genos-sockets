@@ -3,12 +3,13 @@
 import os
 import sys
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from flask import Flask
-from flask_socketio import SocketIO
+from flask_socketio import SocketIO, join_room
 
 
 def _create_test_app():
@@ -397,6 +398,69 @@ class TestHeartbeatHandler(unittest.TestCase):
         self.assertEqual(mock_logger.error.call_count, 2)
         mock_send.assert_not_called()
         client.disconnect()
+
+    def _listener(self, team_id):
+        """A `/v3` client in one team's room, as the v3 connect puts a member."""
+        self.sio.on("connect", namespace="/v3")(lambda auth=None: join_room(f"team:{team_id}"))
+        return self.sio.test_client(self.app, namespace="/v3")
+
+    def _presence(self, listener):
+        return [m["args"][0] for m in listener.get_received("/v3") if m["name"] == "presence.changed"]
+
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_a_beat_is_also_told_to_the_v3_team_room(self, mock_connect_http, mock_hb_http):
+        mock_connect_http.side_effect = _connect_dispatch(projects=[])
+        mock_hb_http.return_value = {
+            "teamIds": ["t1", "host-team"],
+            "profile": {"userId": "u1", "userName": "Test User"},
+        }
+        listener = self._listener("host-team")
+
+        client = self._connected()
+        self._beat(client)
+
+        (told,) = self._presence(listener)
+        # Who and whether, and nothing about the person.
+        self.assertEqual(set(told), {"userId", "status", "ts"})
+        self.assertEqual((told["userId"], told["status"]), ("u1", "online"))
+        self.assertIsNotNone(datetime.fromisoformat(told["ts"]).tzinfo)
+        client.disconnect()
+        listener.disconnect("/v3")
+
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_a_team_outside_the_audience_is_told_nothing(self, mock_connect_http, mock_hb_http):
+        mock_connect_http.side_effect = _connect_dispatch(projects=[])
+        mock_hb_http.return_value = {"teamIds": ["t1"]}
+        listener = self._listener("other-team")
+
+        client = self._connected()
+        self._beat(client)
+
+        self.assertEqual(self._presence(listener), [])
+        client.disconnect()
+        listener.disconnect("/v3")
+
+    @patch("socketio_events.heartbeat_handlers.cached_get")
+    @patch("socketio_events.connect_handlers.http_request_with_token")
+    def test_appearing_offline_is_told_as_offline_under_the_senders_own_id(
+        self, mock_connect_http, mock_hb_http
+    ):
+        mock_connect_http.side_effect = _connect_dispatch(projects=[])
+        mock_hb_http.return_value = {"teamIds": ["t1"]}
+        listener = self._listener("t1")
+
+        client = self._connected()
+        client.emit(
+            "heartbeat",
+            {"is_online": True, "user": {"userId": "someone-else", "isOfflineForced": "true"}},
+        )
+
+        (told,) = self._presence(listener)
+        self.assertEqual((told["userId"], told["status"]), ("u1", "offline"))
+        client.disconnect()
+        listener.disconnect("/v3")
 
 
 CARD = {
