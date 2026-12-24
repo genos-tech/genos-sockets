@@ -8,8 +8,9 @@ Without them the client would miss live events for the new channel until
 their next page reload.
 
 Membership is verified via `GET /api/v3/channels/{id}/` — if Django
-returns 200, the user is a member and we join the room; otherwise we
-return `err_ack("FORBIDDEN", ...)` and don't join.
+returns 200, the user is a member and we join the room. Otherwise we
+don't join: `FORBIDDEN` when Django refused, `BACKEND_ERROR` for any
+other failure, so the client can try again.
 """
 
 from flask import request
@@ -49,7 +50,7 @@ def register_subscribe_events(socketio, namespace):
                 correlation_id=corr,
             )
 
-        # Verify membership via Django. 404 from Django (the 404-not-403
+        # Verify membership via Django. A 404 Django wrote (the 404-not-403
         # pattern we use to avoid existence leaks) becomes FORBIDDEN here
         # because the client did supply a channel_id — telling them
         # "channel doesn't exist for you" is the same as "you can't see it".
@@ -62,14 +63,27 @@ def register_subscribe_events(socketio, namespace):
                 )
             )
         except BackendError as e:
-            logger.info(
-                f"v3 channel.subscribe forbidden user={request.args.get('userId')} "
-                f"channel={channel_id} reason={e}"
-            )
+            # `api_refusal` is True only for a 403 / 404 genos-api wrote itself.
+            if e.api_refusal:
+                logger.info(
+                    f"v3 channel.subscribe forbidden user={request.args.get('userId')} "
+                    f"channel={channel_id} reason={e}"
+                )
+                return err_ack(
+                    "FORBIDDEN",
+                    "Not a member of this channel.",
+                    correlation_id=corr,
+                    api_refusal=True,
+                )
+            logger.warning(f"v3 channel.subscribe BACKEND_ERROR channel={channel_id} reason={e}")
+            # A failing HTTP status leads the message (WEBSOCKET_EVENTS.md).
+            status, _, _ = str(e).partition(": ")
+            prefix = f"{status}: " if status.isdigit() else ""
             return err_ack(
-                "FORBIDDEN",
-                "Not a member of this channel.",
+                "BACKEND_ERROR",
+                f"{prefix}Couldn't check membership; try again.",
                 correlation_id=corr,
+                api_refusal=e.api_refusal,
             )
 
         if response is None:
