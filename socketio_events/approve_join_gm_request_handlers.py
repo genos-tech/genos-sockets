@@ -12,7 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from utils.inbox_refusal import is_refused, tell_refused
+from utils.inbox_refusal import answered_here, is_refused, tell_refused
 from utils.inbox_sender import sender_fields
 
 logger = CustomLogger.setup_logger()
@@ -110,55 +110,56 @@ def register_approve_join_gm_request_events(socketio):
             }
 
             notice_failed = False
-            approved_msg_response = http_request_with_token(
-                access_token=access_token,
-                method=methodType.POST,
-                url="inbox/",
-                data={
-                    "team_id": connected_user_team_id,
-                    "sender_id": connected_user_id,
-                    "receiver_id": prj_join_response["attendee"],
-                    "item_body": item_body,
-                    "item_type": 0,
-                    "item_optionals": item_optionals,
-                },
-            )
-            if is_refused(approved_msg_response, "data"):
-                logger.error(
-                    f"approve_join_gm_request notice failed for item={item_id}: "
-                    f"{describe_response(approved_msg_response)}"
-                )
-                notice_failed = True
-            else:
-                # To requestor
-                send_body = {
-                    "wsType": "inbox",
-                    "alreadyExist": False,
-                    "data": {
-                        "itemId": item_id,
-                        "itemBody": approved_msg_response["data"]["itemBody"],
-                        "itemType": approved_msg_response["data"]["itemType"],
-                        "isRead": approved_msg_response["data"]["isRead"],
-                        "tsSent": approved_msg_response["data"]["tsSent"],
-                        **sender_fields(approved_msg_response["data"]),
-                        # The client stores this payload verbatim, so anything
-                        # omitted here is missing from the live card until a full
-                        # refetch. Falls back to what we sent, so the notice still
-                        # links on an API that predates the echo.
-                        "itemOptionals": approved_msg_response["data"].get(
-                            "itemOptionals", item_optionals
-                        ),
+            if answered_here(prj_join_response):
+                approved_msg_response = http_request_with_token(
+                    access_token=access_token,
+                    method=methodType.POST,
+                    url="inbox/",
+                    data={
+                        "team_id": connected_user_team_id,
+                        "sender_id": connected_user_id,
+                        "receiver_id": prj_join_response["attendee"],
+                        "item_body": item_body,
+                        "item_type": 0,
+                        "item_optionals": item_optionals,
                     },
-                    "receiver": prj_join_response["attendee"],
-                }
-                send(
-                    send_body,
-                    to=prj_join_response["attendee"],
-                    callback=acknowledge,
                 )
-                logger.debug(
-                    f"sent inbox to requestor {send_body['receiver']} item={send_body['data']['itemId']}"
-                )
+                if is_refused(approved_msg_response, "data"):
+                    logger.error(
+                        f"approve_join_gm_request notice failed for item={item_id}: "
+                        f"{describe_response(approved_msg_response)}"
+                    )
+                    notice_failed = True
+                else:
+                    # To requestor
+                    send_body = {
+                        "wsType": "inbox",
+                        "alreadyExist": False,
+                        "data": {
+                            "itemId": approved_msg_response["data"]["itemId"],
+                            "itemBody": approved_msg_response["data"]["itemBody"],
+                            "itemType": approved_msg_response["data"]["itemType"],
+                            "isRead": approved_msg_response["data"]["isRead"],
+                            "tsSent": approved_msg_response["data"]["tsSent"],
+                            **sender_fields(approved_msg_response["data"]),
+                            # The client stores this payload verbatim, so anything
+                            # omitted here is missing from the live card until a full
+                            # refetch. Falls back to what we sent, so the notice still
+                            # links on an API that predates the echo.
+                            "itemOptionals": approved_msg_response["data"].get(
+                                "itemOptionals", item_optionals
+                            ),
+                        },
+                        "receiver": prj_join_response["attendee"],
+                    }
+                    send(
+                        send_body,
+                        to=prj_join_response["attendee"],
+                        callback=acknowledge,
+                    )
+                    logger.debug(
+                        f"sent inbox to requestor {send_body['receiver']} item={send_body['data']['itemId']}"
+                    )
 
             # To approver
             request_handled_msg_response = http_request_with_token(
