@@ -199,6 +199,20 @@ After the status comes the API's own text, when it wrote one, else `HTTP <status
 request the API did not answer reads `Network error contacting Django`. The message never
 carries an address or a page: those are in the server log.
 
+A message or a comment the API did not take for what is in it (a `422` from its content
+filter) also carries `refusal`, so the app can say why and leave the text in the box:
+
+```jsonc
+{ "ok": false, "code": "BACKEND_ERROR", "message": "422: <sentence>",
+  "refusal": { "code": "filter_word", "error": "<sentence>", "found": "<word>" },
+  "correlation_id": "your-id" }
+```
+
+`refusal.code` is `filter_link`, `filter_file` or `filter_word`. `refusal.found` is the word
+or link, for the writer alone: show it, do not log it. It is left out when the API sends none.
+`message.send` (a thread reply too), `message.edit` and `task_comment` can answer with it; the
+last keeps its own shape, `{ "ok": false, "error": "refused", "refusal": { … } }`.
+
 `channel.subscribe` answers `FORBIDDEN` only when the API refused. Any other failure
 is `BACKEND_ERROR`: the room is not joined, so send it again later.
 

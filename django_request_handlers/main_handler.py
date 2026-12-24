@@ -10,6 +10,7 @@ from urllib3.util.retry import Retry
 from config.config import DJANGO_BASEURL, Config
 from utils.custom_logger import CustomLogger
 from utils.internal_auth import relay_headers
+from utils.refusal import refusal_of
 
 logger = CustomLogger.setup_logger()
 
@@ -149,7 +150,19 @@ def http_request_with_token(
         return response.json()
 
     except requests.exceptions.RequestException as e:
-        return {"error": str(e)}
+        refusal = _refusal_in(e.response)
+        return {"error": str(e), **({"refusal": refusal} if refusal else {})}
+
+
+def _refusal_in(response):
+    """`refusal_of` for a failed `requests` answer; None when there is none, or it is no JSON."""
+    if response is None:
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return refusal_of(response.status_code, body)
 
 
 def cached_get(
