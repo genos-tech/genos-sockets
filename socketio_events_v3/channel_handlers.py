@@ -150,6 +150,9 @@ def register_channel_events(socketio, namespace):
             url=f"api/v3/channels/{channel['id']}/",
         )
         members = detail.get("members", []) if isinstance(detail, dict) else []
+        only_to = result.get("_only_to")
+        if only_to is not None:
+            members = [m for m in members if m["userId"] in only_to]
 
         notification = {**channel, "correlation_id": corr}
         for m in members:

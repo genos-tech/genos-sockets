@@ -12,6 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
+from utils.inbox_refusal import is_quiet
 from utils.inbox_sender import sender_fields
 from utils.verified_identity import resolve_verified_user
 
@@ -233,6 +234,8 @@ def register_members_added_notice_events(socketio):
             # and SKIPS `serializer.save()` on a hit — so `itemId` comes back
             # None. There's no new row to deliver anyway (this exact card is
             # already in their inbox), so don't send a null-id payload.
+            if is_quiet(notice_response):
+                continue
             if notice_response.get("alreadyExist"):
                 logger.debug(
                     f"members_added_notice: notice already exists for receiver={receiver_id}"

@@ -173,6 +173,55 @@ def room_for_team(team_id):
     return f"team:{team_id}"
 
 
+def own_sids(manager, namespace, room, user_ids):
+    """The sockets of `user_ids` that are in `room`."""
+    in_room = {sid for sid, _eio in manager.get_participants(namespace, room)}
+    return [
+        sid
+        for user_id in user_ids
+        for sid, _eio in manager.get_participants(namespace, room_for_user(user_id))
+        if sid in in_room
+    ]
+
+
+def emit_in_room(socketio, namespace, event, payload, room, only_to=None):
+    """Send `event` to a chat's room, or only to the sockets in it of the people `only_to` names.
+
+    `only_to` is `_only_to` of a genos-api answer (MIP-3628): what the event is about is on those
+    people's own devices and nowhere else in the chat. None, the usual case, is everyone.
+    """
+    if only_to is None:
+        socketio.emit(event, payload, to=room, namespace=namespace)
+        return
+    for sid in own_sids(socketio.server.manager, namespace, room, only_to):
+        socketio.emit(event, payload, to=sid, namespace=namespace)
+
+
+def emit_reply_count(socketio, namespace, parent, room, corr, only_to=None):
+    """Tell the room a message's new number of replies.
+
+    `parent` is genos-api's answer for it. Its `_reply_counts` (MIP-3628) is there when the
+    people of the chat do not all count the same: a number per person, and `all` for the rest.
+    """
+    counts = parent.get("_reply_counts") or {}
+    payload = {
+        "id": parent.get("id"),
+        "channelId": parent.get("channelId"),
+        "channelKind": parent.get("channelKind"),
+        "replyCount": counts.get("all", parent.get("replyCount")),
+        "correlation_id": corr,
+    }
+    event = "message.reply_count_changed"
+    own = {user_id: n for user_id, n in counts.items() if user_id != "all"}
+    if only_to is None:
+        skip = own_sids(socketio.server.manager, namespace, room, own)
+        socketio.emit(event, payload, to=room, namespace=namespace, skip_sid=skip)
+        only_to = own
+    for user_id in only_to:
+        mine = {**payload, "replyCount": own.get(user_id, payload["replyCount"])}
+        emit_in_room(socketio, namespace, event, mine, room, [user_id])
+
+
 # ---- Errors raised by the HTTP shim ---------------------------------------
 
 

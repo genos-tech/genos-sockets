@@ -12,7 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from utils.inbox_refusal import is_refused, tell_refused
+from utils.inbox_refusal import is_quiet, is_refused, tell_refused
 from utils.inbox_sender import sender_fields
 
 logger = CustomLogger.setup_logger()
@@ -63,7 +63,8 @@ def register_note_access_request_events(socketio):
         # Live-update the note owner's inbox. A duplicate (pending
         # request already filed) creates no new row, so there's nothing
         # to deliver.
-        if not response.get("alreadyExist"):
+        quiet = is_quiet(response)
+        if not response.get("alreadyExist") and not quiet:
             send(response, to=response["receiver"], callback=acknowledge)
             logger.debug(f"sent inbox to note owner {response.get('receiver')}")
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 from flask import jsonify, request
 
 from config.config import Config
+from socketio_events_v3._helpers import emit_in_room
 from utils import room_retry
 from utils.custom_logger import CustomLogger
 from utils.internal_auth import SIGNATURE_HEADER, TIMESTAMP_HEADER, verify
@@ -111,6 +112,7 @@ def build_activity_push(payload) -> tuple[str, dict] | None:
 INBOX_PATH = "/internal/broadcast/inbox"
 # A user id and a team id: nothing else rides on it.
 MAX_INBOX_BODY_BYTES = 1024
+BLOCKS_PATH = "/internal/broadcast/blocks"
 
 
 MESSAGE_PATH = "/internal/broadcast/message"
@@ -119,6 +121,9 @@ MESSAGE_PATH = "/internal/broadcast/message"
 MAX_MESSAGE_BODY_BYTES = 131072
 # What genos-api says happened -> the event the chat already listens on for it.
 MESSAGE_EVENTS = {"created": "message.created", "updated": "message.updated"}
+
+# The same for a message that is on one person's own devices only (MIP-3628).
+OWN_MESSAGE_PATH = "/internal/broadcast/own-message"
 
 MEMBERSHIP_REMOVED_PATH = "/internal/membership/removed"
 # Ids only, but a team removal names every project and chat the person was in.
@@ -568,6 +573,20 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         max_body_bytes=MAX_INBOX_BODY_BYTES,
     )
 
+    # A member blocked or unblocked somebody (MIP-3628): `blocks.changed` to their own devices,
+    # which read their list again. It goes to nobody else and names nobody.
+    register_user_nudge(
+        app,
+        socketio,
+        signing_secret,
+        path=BLOCKS_PATH,
+        event="blocks.changed",
+        endpoint="broadcast_blocks",
+        label="blocks",
+        max_body_bytes=MAX_INBOX_BODY_BYTES,
+    )
+
+    @app.post(OWN_MESSAGE_PATH)
     @app.post(MESSAGE_PATH)
     def broadcast_message():
         """A message genos-api wrote without a socket handler to announce it (MIP-1459: the
@@ -592,12 +611,17 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
             logger.warning("internal message push refused: bad or stale signature")
             return jsonify({"error": "unauthorized"}), 401
 
-        pushed = build_message_push(request.get_json(silent=True))
-        if pushed is None:
+        payload = request.get_json(silent=True)
+        pushed = build_message_push(payload)
+        # `own-message` also names the one person of that room it is for.
+        only_to = None
+        if pushed is not None and request.path == OWN_MESSAGE_PATH:
+            only_to = [payload["userId"]] if _is_text_id(payload.get("userId")) else []
+        if pushed is None or only_to == []:
             return jsonify({"error": "invalid body"}), 400
         event, room, message = pushed
 
-        socketio.emit(event, message, to=room, namespace=V3_NAMESPACE)
+        emit_in_room(socketio, V3_NAMESPACE, event, message, room, only_to)
         return jsonify({"ok": True}), 200
 
     @app.post(MESSAGES_DELETED_PATH)

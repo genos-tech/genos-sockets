@@ -286,6 +286,20 @@ class TestMembersAddedNotice(unittest.TestCase):
 
     @patch(f"{HANDLER}.send")
     @patch(f"{HANDLER}.http_request_with_token")
+    def test_a_quiet_notice_is_filed_and_not_sent(self, mock_http, mock_send):
+        mock_http.side_effect = [{**_inbox_response(11), "_quiet": True}, _inbox_response(12)]
+        client = _connect(self.sio, self.app)
+
+        client.emit(
+            "members_added_notice",
+            {"target_kind": "gm", "target_name": "Squad", "receiver_ids": ["u1", "u2"]},
+        )
+
+        self.assertEqual([c.kwargs["to"] for c in mock_send.call_args_list], ["u2"])
+        client.disconnect()
+
+    @patch(f"{HANDLER}.send")
+    @patch(f"{HANDLER}.http_request_with_token")
     def test_one_failing_receiver_does_not_cost_the_others_their_notice(self, mock_http, mock_send):
         mock_http.side_effect = [RuntimeError("boom"), _inbox_response(12)]
         client = _connect(self.sio, self.app)

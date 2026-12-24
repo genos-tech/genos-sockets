@@ -31,6 +31,24 @@ def sign(secret: str, timestamp: str, body: bytes) -> str:
     return SIGNATURE_PREFIX + digest
 
 
+def relay_headers(secret: str, authorization: str | None) -> dict:
+    """The headers that tell genos-api a call was made by this service (MIP-3628).
+
+    They sign the person's own token, not the body, over `relay:` so that no signature of an
+    `/internal/*` body can stand in for one. genos-api then adds private keys to its answer (all
+    start with `_`), which say who in a room an event is for. Empty with no secret configured:
+    genos-api answers as it does to any client.
+    """
+    if not secret or not authorization:
+        return {}
+    token = authorization.removeprefix("Bearer ")
+    timestamp = str(int(time.time()))
+    return {
+        TIMESTAMP_HEADER: timestamp,
+        SIGNATURE_HEADER: sign(secret, timestamp, b"relay:" + token.encode("utf-8")),
+    }
+
+
 def verify(
     secret: str,
     timestamp: str | None,

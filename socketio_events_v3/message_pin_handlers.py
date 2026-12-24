@@ -11,9 +11,9 @@ which applies that member's history window, so no pinned text is broadcast.
 """
 
 from flask import request
-from flask_socketio import emit
 
 from socketio_events_v3._helpers import (
+    emit_in_room,
     ensure_correlation_id,
     err_ack,
     ok_ack,
@@ -46,10 +46,13 @@ def register_message_pin_events(socketio, namespace):
             "channelId": channel_id,
             "channelKind": channel_kind,
         }
-        emit(
+        emit_in_room(
+            socketio,
+            namespace,
             broadcast,
             {**data, "correlation_id": corr},
-            to=room_for_channel(channel_kind, channel_id),
+            room_for_channel(channel_kind, channel_id),
+            result.get("_only_to"),
         )
         return ok_ack(data=data, correlation_id=corr)
 
