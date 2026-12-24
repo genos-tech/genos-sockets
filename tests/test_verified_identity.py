@@ -125,7 +125,7 @@ class ApproveUsesTheVerifiedTeamName(unittest.TestCase):
     def _run(self, team_name, user=REAL):
         app, sio = _app(register_approve_join_team_request_events)
         join = {"attendee": "requester"}
-        inbox = {"data": {"itemBody": [], "itemType": 0, "isRead": False, "tsSent": "t"}}
+        inbox = {"data": {"itemId": 99, "itemBody": [], "itemType": 0, "isRead": False, "tsSent": "t"}}
         handled = {
             "item_body": [],
             "item_type": 1,

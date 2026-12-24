@@ -126,7 +126,7 @@ def register_approve_join_project_request_events(socketio):
                         "wsType": "inbox",
                         "alreadyExist": False,
                         "data": {
-                            "itemId": item_id,
+                            "itemId": approved_msg_response["data"]["itemId"],
                             "itemBody": approved_msg_response["data"]["itemBody"],
                             "itemType": approved_msg_response["data"]["itemType"],
                             "isRead": approved_msg_response["data"]["isRead"],

@@ -149,7 +149,7 @@ def _handle_reject(data, config):
             "wsType": "inbox",
             "alreadyExist": False,
             "data": {
-                "itemId": item_id,
+                "itemId": rejected_msg_response["data"]["itemId"],
                 "itemBody": rejected_msg_response["data"]["itemBody"],
                 "itemType": rejected_msg_response["data"]["itemType"],
                 "isRead": rejected_msg_response["data"]["isRead"],

@@ -34,7 +34,7 @@ from socketio_events.reject_request_handlers import register_reject_request_even
 from utils.verified_identity import VerifiedUser
 
 REFUSED = {"error": "409 Client Error: Conflict for url: http://api/inbox/"}
-NOTICE = {"data": {"itemBody": [], "itemType": 0, "isRead": False, "tsSent": "t"}}
+NOTICE = {"data": {"itemId": 99, "itemBody": [], "itemType": 0, "isRead": False, "tsSent": "t"}}
 TEAM = "socketio_events.approve_join_team_request_handlers"
 
 # event, module, registrar, what genos-api answers to the approval call
