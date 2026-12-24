@@ -35,14 +35,18 @@ def ok_ack(data=None, correlation_id=None):
     return ack
 
 
-def err_ack(code, message, correlation_id=None):
+def err_ack(code, message, correlation_id=None, api_refusal=None):
     """Build a failure ack.
 
     `code` is a short machine-readable string (e.g. "FORBIDDEN",
     "BACKEND_ERROR", "VALIDATION_FAILED"). `message` is human-readable
     detail. The frontend keys error toasts off `code`, not `message`.
+
+    `api_refusal` is left out unless an HTTP 403 or 404 was answered (see `BackendError`).
     """
     ack = {"ok": False, "code": code, "message": message}
+    if api_refusal is not None:
+        ack["api_refusal"] = api_refusal
     if correlation_id:
         ack["correlation_id"] = correlation_id
     return ack
@@ -85,7 +89,12 @@ def with_ack(event_name):
                 return ack
             except BackendError as e:
                 logger.warning(f"v3 {event_name} BACKEND_ERROR: {e} corr={corr}")
-                return err_ack("BACKEND_ERROR", str(e), correlation_id=corr)
+                return err_ack(
+                    "BACKEND_ERROR",
+                    str(e),
+                    correlation_id=corr,
+                    api_refusal=e.api_refusal,
+                )
             except Exception:
                 # Last-resort catch — any uncaught exception in a handler
                 # becomes a structured error to the client. The full
@@ -175,6 +184,12 @@ class BackendError(Exception):
     The legacy `http_request_with_token` swallows errors as `{"error":
     "..."}` return dicts, which handlers then mishandled as success. This
     exception type is the structural fix.
+
+    `api_refusal` is set when the failure was an HTTP 403 or 404: True when its
+    body is one genos-api writes to refuse a request, False when it is anything
+    else (a proxy's or a hosting platform's answer). None for every other failure.
     """
 
-    pass
+    def __init__(self, message, api_refusal=None):
+        super().__init__(message)
+        self.api_refusal = api_refusal

@@ -52,6 +52,21 @@ RELAY_HEADER = "X-Genos-Relay"
 RELAY_VALUE = "sockets"
 
 
+def _is_api_refusal(body):
+    """Is `body`, the parsed JSON of a failed answer, a refusal genos-api writes?
+
+    It refuses with `{"detail": "<text>"}` and nothing else, or with a text under
+    `error` (at times with more beside it, such as a `code`). A proxy or a hosting
+    platform answers with a page, nothing, or JSON of another shape. A `detail`
+    with a `code` beside it is about the address asked, not about the request.
+    """
+    if not isinstance(body, dict):
+        return False
+    if isinstance(body.get("error"), str):
+        return True
+    return set(body) == {"detail"} and isinstance(body["detail"], str)
+
+
 def django_call(
     access_token,
     method,
@@ -120,9 +135,14 @@ def django_call(
         try:
             body = response.json()
         except ValueError:
+            body = None
+        # Asked of what was really answered, before the text stands in for it. Only a 403
+        # or 404 is told apart: a client reads it before it gives up on a request.
+        api_refusal = _is_api_refusal(body) if response.status_code in (403, 404) else None
+        if not isinstance(body, dict):
             body = {"detail": response.text}
         msg = body.get("error") or body.get("detail") or f"HTTP {response.status_code}"
-        raise BackendError(f"{response.status_code}: {msg}")
+        raise BackendError(f"{response.status_code}: {msg}", api_refusal=api_refusal)
 
     # 204 No Content and other empty 2xx responses are valid — DELETE
     # endpoints return them. Treat as success with no body.

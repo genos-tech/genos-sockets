@@ -9,6 +9,7 @@ There is no SocketIO app, no test client, and no connect harness here —
 Key branches covered (each maps to a real branch in the source):
   * non-2xx response            -> BackendError with `"{status}: {detail}"`
   * non-2xx with non-JSON body  -> BackendError off `response.text`
+  * `api_refusal`               -> on a 403 / 404, whether the API wrote the answer
   * 204 / empty 2xx body        -> None
   * non-JSON 2xx body           -> BackendError "Django returned non-JSON 2xx"
   * sole `{"error": ...}` 2xx   -> BackendError (str(error), no status prefix)
@@ -98,6 +99,73 @@ class TestDjangoCallErrors(unittest.TestCase):
                 _http.django_call("tok", _http.get, "api/v3/x/")
         self.assertIn("Network error contacting Django", str(cm.exception))
         self.assertIn("refused", str(cm.exception))
+
+
+class TestDjangoCallApiRefusal(unittest.TestCase):
+    """`api_refusal` says whether a 403 or 404 is one the API writes."""
+
+    def _refused(self, status_code, *, json_value=None, json_error=False, text=""):
+        resp = _make_response(
+            ok=False,
+            status_code=status_code,
+            content=b"x",
+            json_value=json_value,
+            json_error=json_error,
+            text=text,
+        )
+        with mock.patch.object(_http, "_session") as sess:
+            sess.request.return_value = resp
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", _http.post, "api/v3/channels/c-1/messages/")
+        return cm.exception
+
+    def test_the_api_refusal_shapes(self):
+        for status_code, body in (
+            (404, {"detail": "Channel not found."}),
+            (403, {"error": "Only the sender can edit a message."}),
+            (403, {"error": "You can only view this project.", "code": "view_only"}),
+            (403, {"error": "Enter your password to continue.", "code": "c", "window_seconds": 1}),
+        ):
+            with self.subTest(body=body):
+                self.assertIs(self._refused(status_code, json_value=body).api_refusal, True)
+
+    def test_json_of_another_shape(self):
+        for body in (
+            {"status": "error", "code": 404, "message": "Application not found"},
+            {"detail": "This address does not accept requests.", "code": "edge_required"},
+            {"error": {"code": 403, "message": "Forbidden"}},
+            {"detail": ["a", "b"]},
+            {"message": "Not Found"},
+            {},
+            ["Not Found"],
+            "Not Found",
+            None,
+        ):
+            with self.subTest(body=body):
+                self.assertIs(self._refused(403, json_value=body).api_refusal, False)
+
+    def test_a_page(self):
+        error = self._refused(404, json_error=True, text="<html>Not Found</html>")
+        self.assertIs(error.api_refusal, False)
+        # The message is what it was: the text stands in for the reason.
+        self.assertEqual(str(error), "404: <html>Not Found</html>")
+
+    def test_a_json_list_is_still_a_backend_error(self):
+        error = self._refused(400, json_value=["Too long."], text='["Too long."]')
+        self.assertEqual(str(error), '400: ["Too long."]')
+
+    def test_other_statuses_say_nothing(self):
+        for status_code in (400, 401, 409, 429, 500, 502):
+            with self.subTest(status_code=status_code):
+                error = self._refused(status_code, json_value={"error": "no"})
+                self.assertIsNone(error.api_refusal)
+
+    def test_no_answer_says_nothing(self):
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.side_effect = requests.exceptions.ConnectionError("refused")
+            with self.assertRaises(BackendError) as cm:
+                _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertIsNone(cm.exception.api_refusal)
 
 
 class TestDjangoCallEmptyBodies(unittest.TestCase):
