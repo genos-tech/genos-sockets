@@ -69,6 +69,17 @@ def _is_api_refusal(body):
     return set(body) == {"detail"} and isinstance(body["detail"], str)
 
 
+def _refusal_text(body):
+    """The text of a failed answer that is meant to be read: what genos-api writes under
+    `error` or `detail`, or as a list of sentences. None for anything else."""
+    if isinstance(body, dict):
+        text = body.get("error") or body.get("detail")
+        return text if isinstance(text, str) else None
+    if isinstance(body, list) and all(isinstance(line, str) for line in body):
+        return " ".join(body)
+    return None
+
+
 def django_call(
     access_token,
     method,
@@ -80,7 +91,9 @@ def django_call(
     """Make an HTTP call to Django and return its parsed JSON body.
 
     Raises `BackendError` on any non-2xx response, network error, or
-    a `{"error": ...}`-shaped success body.
+    a `{"error": ...}`-shaped success body. The client that sent the event
+    reads its message: the status and genos-api's own text, or a fixed
+    sentence. Anything else about a failure goes to the log.
 
     Args:
       access_token: JWT bearer string (the `"Bearer xxx"` header value or
@@ -130,7 +143,8 @@ def django_call(
     except requests.exceptions.RequestException as e:
         # Network-level failure (timeout, DNS, connection refused).
         logger.warning(f"v3 django_call network error {method.value} {full_url}: {e}")
-        raise BackendError(f"Network error contacting Django: {e}") from e
+        # `flood_limits.is_transient_failure` reads this sentence.
+        raise BackendError("Network error contacting Django") from e
 
     # 4xx/5xx — Django returned, but with a failure status. Try to extract
     # the structured error message before raising.
@@ -139,12 +153,12 @@ def django_call(
             body = response.json()
         except ValueError:
             body = None
-        # Asked of what was really answered, before the text stands in for it. Only a 403
-        # or 404 is told apart: a client reads it before it gives up on a request.
+            logger.warning(
+                f"v3 django_call {response.status_code} {verb} {full_url}: {response.text[:300]!r}"
+            )
+        # Only a 403 or 404 is told apart: a client reads it before it gives up on a request.
         api_refusal = _is_api_refusal(body) if response.status_code in (403, 404) else None
-        if not isinstance(body, dict):
-            body = {"detail": response.text}
-        msg = body.get("error") or body.get("detail") or f"HTTP {response.status_code}"
+        msg = _refusal_text(body) or f"HTTP {response.status_code}"
         raise BackendError(f"{response.status_code}: {msg}", api_refusal=api_refusal)
 
     # 204 No Content and other empty 2xx responses are valid — DELETE
@@ -156,7 +170,8 @@ def django_call(
     try:
         payload = response.json()
     except ValueError as e:
-        raise BackendError(f"Django returned non-JSON 2xx: {e}") from e
+        logger.warning(f"v3 django_call non-JSON 2xx {verb} {full_url}: {e}")
+        raise BackendError("Django returned non-JSON 2xx") from e
 
     # Even on 2xx, Django sometimes packs validation errors as
     # `{"error": "..."}` (see request_validators.py). Catch the
