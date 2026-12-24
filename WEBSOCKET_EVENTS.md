@@ -189,6 +189,9 @@ request, `false` when it was anything else, such as a proxy's or a hosting
 platform's page. With `false`, try again later: the answer says nothing about the
 request. No other ack carries the field.
 
+`channel.subscribe` answers `FORBIDDEN` only when the API refused. Any other failure
+is `BACKEND_ERROR`: the room is not joined, so send it again later.
+
 `correlation_id` is echoed back on both the ack and the resulting
 broadcast. That is what lets a sender match the server-confirmed message
 to its own optimistic copy instead of rendering it twice.

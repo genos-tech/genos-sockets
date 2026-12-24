@@ -9,8 +9,9 @@ at connect time). Coverage:
        echoing the *server-derived* kind + correlation_id.
     2. validation  → missing channel_id → VALIDATION_FAILED.
     3. auth        → missing Authorization header → UNAUTHENTICATED.
-    4. forbidden   → BackendError (the 404-not-403 existence-leak guard)
-       → FORBIDDEN ack, no room join.
+    4. forbidden   → a refusal the API wrote (403, or the 404-not-403
+       existence-leak guard) → FORBIDDEN ack, no room join. Any other
+       failure → BACKEND_ERROR, so the client can try again.
     5. bad shape   → Django returns a dict without a `channel` key (or a
        non-dict) → BACKEND_ERROR ack, no room join.
 
@@ -29,7 +30,9 @@ the canonical ack-envelope pattern from `test_socketio_events_v3.py`.
 """
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import requests
 
 from socketio_events_v3._helpers import BackendError
 from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
@@ -38,6 +41,17 @@ from tests._v3_harness import connect_dispatch, create_v3_app, v3_connect
 # auto-join, but subscribe/unsubscribe operate on their own channel ids;
 # the connect channel list just needs to let the client connect cleanly.
 _CONNECT_CHANNELS = [{"id": "c-1", "kind": 2}]
+
+
+def _answer(status_code, body):
+    """A failed answer: `body` as JSON, or a platform's HTML page when None."""
+    response = MagicMock(ok=False, status_code=status_code)
+    if body is None:
+        response.json.side_effect = ValueError("not JSON")
+        response.text = "<html>unavailable</html>"
+    else:
+        response.json.return_value = body
+    return response
 
 
 def _subscribe_ok_response(channel_id="c-9", kind=3):
@@ -203,7 +217,7 @@ class TestChannelSubscribe(unittest.TestCase):
         # caught locally and surfaced as FORBIDDEN — NOT BACKEND_ERROR,
         # and NOT a silent success.
         mock_connect.side_effect = connect_dispatch(channels=_CONNECT_CHANNELS)
-        mock_sub.side_effect = BackendError("404: not found")
+        mock_sub.side_effect = BackendError("404: not found", api_refusal=True)
 
         client = v3_connect(self.sio, self.app)
         ack = client.emit(
@@ -220,6 +234,68 @@ class TestChannelSubscribe(unittest.TestCase):
         self.assertEqual(mock_sub.call_count, 1)
         mock_join.assert_not_called()
         client.disconnect(namespace="/v3")
+
+    # ---- which failures are a refusal --------------------------------------
+
+    def _ack_for_answer(self, mock_connect, mock_get):
+        """Subscribe with the real `django_call`, answered by `mock_get`."""
+        mock_connect.side_effect = connect_dispatch(channels=_CONNECT_CHANNELS)
+        client = v3_connect(self.sio, self.app)
+        ack = client.emit(
+            "channel.subscribe",
+            {"channel_id": "c-9", "correlation_id": "sub-8"},
+            namespace="/v3",
+            callback=True,
+        )
+        client.disconnect(namespace="/v3")
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertFalse(ack["ok"])
+        self.assertEqual(ack["correlation_id"], "sub-8")
+        return ack
+
+    @patch("socketio_events_v3.subscribe_handlers.join_room")
+    @patch("socketio_events_v3._http._session.get")
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_subscribe_refusal_the_api_wrote_is_forbidden(
+        self, mock_connect, mock_get, mock_join
+    ):
+        for status_code, body in (
+            (404, {"detail": "Channel not found."}),
+            (403, {"error": "Not allowed."}),
+        ):
+            with self.subTest(status_code=status_code):
+                mock_get.reset_mock()
+                mock_get.return_value = _answer(status_code, body)
+                ack = self._ack_for_answer(mock_connect, mock_get)
+                self.assertEqual(ack["code"], "FORBIDDEN")
+                self.assertEqual(ack["message"], "Not a member of this channel.")
+                self.assertIs(ack["api_refusal"], True)
+        mock_join.assert_not_called()
+
+    @patch("socketio_events_v3.subscribe_handlers.join_room")
+    @patch("socketio_events_v3._http._session.get")
+    @patch("socketio_events_v3.connect_handlers.django_call")
+    def test_subscribe_any_other_failure_is_backend_error(
+        self, mock_connect, mock_get, mock_join
+    ):
+        # `status` is what the message starts with: the failing HTTP status, when there is one.
+        for label, answer, status, api_refusal in (
+            ("network", requests.exceptions.ConnectionError("refused"), "", None),
+            ("timeout", requests.exceptions.ReadTimeout("slow"), "", None),
+            ("500", _answer(500, {"detail": "Server error."}), "500: ", None),
+            ("503 page", _answer(503, None), "503: ", None),
+            ("expired token", _answer(401, {"detail": "Token expired."}), "401: ", None),
+            ("404 page", _answer(404, None), "404: ", False),
+            ("404 of another shape", _answer(404, {"message": "no app"}), "404: ", False),
+        ):
+            with self.subTest(label):
+                mock_get.reset_mock()
+                mock_get.side_effect = [answer]
+                ack = self._ack_for_answer(mock_connect, mock_get)
+                self.assertEqual(ack["code"], "BACKEND_ERROR")
+                self.assertEqual(ack["message"], status + "Couldn't check membership; try again.")
+                self.assertIs(ack.get("api_refusal"), api_refusal)
+        mock_join.assert_not_called()
 
     # ---- unexpected shape (BACKEND_ERROR) ---------------------------------
 

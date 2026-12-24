@@ -62,7 +62,7 @@ class Memberships:
             # One channel's detail, or the answer to creating or joining it.
             key, answer = url, {"channel": {"kind": 2, "id": "c2"}, "member": {"userId": "u1"}}
             if url == "api/v3/channels/c2/" and "c2" not in self.channels:
-                raise BackendError("404: not found")
+                raise BackendError("404: not found", api_refusal=True)
         if self.during.get(key):
             self.remove(**self.during[key].pop(0))
         return answer
