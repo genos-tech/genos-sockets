@@ -1,4 +1,5 @@
 import sys
+from datetime import datetime, timezone
 
 sys.path.append("..")
 
@@ -7,6 +8,7 @@ from flask import request
 from flask_socketio import send
 
 from django_request_handlers.main_handler import cached_get, describe_response, drop_cached
+from socketio_events_v3._helpers import room_for_team
 from utils import flood_limits
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
@@ -52,6 +54,13 @@ def register_heartbeat_events(socketio):
 
         team_ids, card = _audience(access_token, connected_user_id, beat)
         user = {**card, **_presence_state(beat), "isOnline": True}
+        # The same, for a client that listens on `/v3` only (the phone app):
+        # who and whether, under the id connect verified.
+        presence = {
+            "userId": str(card["userId"]),
+            "status": "offline" if user.get("isOfflineForced") == "true" else "online",
+            "ts": datetime.now(timezone.utc).isoformat(),
+        }
 
         for team_id in team_ids:
             send(
@@ -63,6 +72,7 @@ def register_heartbeat_events(socketio):
                 to=team_id,
                 callback=acknowledge,
             )
+            socketio.emit("presence.changed", presence, to=room_for_team(team_id), namespace="/v3")
 
 
 def _presence_state(beat) -> dict:
