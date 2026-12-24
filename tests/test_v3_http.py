@@ -8,7 +8,8 @@ There is no SocketIO app, no test client, and no connect harness here —
 
 Key branches covered (each maps to a real branch in the source):
   * non-2xx response            -> BackendError with `"{status}: {detail}"`
-  * non-2xx with non-JSON body  -> BackendError off `response.text`
+  * non-2xx with non-JSON body  -> the status alone; the page is logged
+  * a text that is not a string -> the status alone
   * `api_refusal`               -> on a 403 / 404, whether the API wrote the answer
   * 204 / empty 2xx body        -> None
   * non-JSON 2xx body           -> BackendError "Django returned non-JSON 2xx"
@@ -32,6 +33,7 @@ import requests
 
 import socketio_events_v3._http as _http
 from socketio_events_v3._helpers import BackendError
+from utils import flood_limits
 
 
 def _make_response(*, ok=True, status_code=200, content=b"{}", json_value=None, json_error=False, text=""):
@@ -82,23 +84,63 @@ class TestDjangoCallErrors(unittest.TestCase):
                 _http.django_call("tok", _http.get, "api/v3/x/")
         self.assertEqual(str(cm.exception), "503: HTTP 503")
 
-    def test_non_2xx_non_json_body_falls_back_to_text(self):
-        # body parse fails -> {"detail": response.text}
-        resp = _make_response(ok=False, status_code=500, content=b"<html>boom</html>",
-                              json_error=True, text="<html>boom</html>")
+    def test_non_2xx_non_json_body_gives_the_status_and_logs_the_page(self):
+        page = "<html>boom at http://api.internal:8000/</html>"
+        resp = _make_response(ok=False, status_code=500, content=page.encode(),
+                              json_error=True, text=page)
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            with self.assertLogs(_http.logger, "WARNING") as logs:
+                with self.assertRaises(BackendError) as cm:
+                    _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertEqual(str(cm.exception), "500: HTTP 500")
+        self.assertIn("boom", "\n".join(logs.output))
+
+    def test_a_long_page_is_logged_in_part(self):
+        resp = _make_response(ok=False, status_code=502, content=b"x",
+                              json_error=True, text="x" * 100_000)
+        with mock.patch.object(_http, "_session") as sess:
+            sess.get.return_value = resp
+            with self.assertLogs(_http.logger, "WARNING") as logs:
+                with self.assertRaises(BackendError):
+                    _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertLess(len("\n".join(logs.output)), 1000)
+
+    def test_only_a_text_the_api_wrote_is_passed_on(self):
+        for body, message in (
+            ({"error": {"trace": "boom"}}, "400: HTTP 400"),
+            ({"detail": ["boom"]}, "400: HTTP 400"),
+            (["Name is taken.", "Try another."], "400: Name is taken. Try another."),
+            ([{"trace": "boom"}], "400: HTTP 400"),
+            ([], "400: HTTP 400"),
+            ("boom", "400: HTTP 400"),
+        ):
+            with self.subTest(body=body):
+                resp = _make_response(ok=False, status_code=400, content=b"x", json_value=body)
+                with mock.patch.object(_http, "_session") as sess:
+                    sess.get.return_value = resp
+                    with self.assertRaises(BackendError) as cm:
+                        _http.django_call("tok", _http.get, "api/v3/x/")
+                self.assertEqual(str(cm.exception), message)
+
+    def test_a_2xx_that_is_not_json_gives_a_fixed_sentence(self):
+        resp = _make_response(ok=True, status_code=200, content=b"<html>", json_error=True)
         with mock.patch.object(_http, "_session") as sess:
             sess.get.return_value = resp
             with self.assertRaises(BackendError) as cm:
                 _http.django_call("tok", _http.get, "api/v3/x/")
-        self.assertEqual(str(cm.exception), "500: <html>boom</html>")
+        self.assertEqual(str(cm.exception), "Django returned non-JSON 2xx")
 
-    def test_network_error_raises_backend_error(self):
+    def test_network_error_gives_a_fixed_sentence_and_logs_the_cause(self):
+        cause = "HTTPConnectionPool(host='api.internal', port=8000): Max retries exceeded"
         with mock.patch.object(_http, "_session") as sess:
-            sess.get.side_effect = requests.exceptions.ConnectionError("refused")
-            with self.assertRaises(BackendError) as cm:
-                _http.django_call("tok", _http.get, "api/v3/x/")
-        self.assertIn("Network error contacting Django", str(cm.exception))
-        self.assertIn("refused", str(cm.exception))
+            sess.get.side_effect = requests.exceptions.ConnectionError(cause)
+            with self.assertLogs(_http.logger, "WARNING") as logs:
+                with self.assertRaises(BackendError) as cm:
+                    _http.django_call("tok", _http.get, "api/v3/x/")
+        self.assertEqual(str(cm.exception), "Network error contacting Django")
+        self.assertTrue(flood_limits.is_transient_failure(cm.exception))
+        self.assertIn("api.internal", "\n".join(logs.output))
 
 
 class TestDjangoCallApiRefusal(unittest.TestCase):
@@ -147,12 +189,11 @@ class TestDjangoCallApiRefusal(unittest.TestCase):
     def test_a_page(self):
         error = self._refused(404, json_error=True, text="<html>Not Found</html>")
         self.assertIs(error.api_refusal, False)
-        # The message is what it was: the text stands in for the reason.
-        self.assertEqual(str(error), "404: <html>Not Found</html>")
+        self.assertEqual(str(error), "404: HTTP 404")
 
     def test_a_json_list_is_still_a_backend_error(self):
         error = self._refused(400, json_value=["Too long."], text='["Too long."]')
-        self.assertEqual(str(error), '400: ["Too long."]')
+        self.assertEqual(str(error), "400: Too long.")
 
     def test_other_statuses_say_nothing(self):
         for status_code in (400, 401, 409, 429, 500, 502):

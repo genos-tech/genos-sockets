@@ -189,6 +189,10 @@ request, `false` when it was anything else, such as a proxy's or a hosting
 platform's page. With `false`, try again later: the answer says nothing about the
 request. No other ack carries the field.
 
+After the status comes the API's own text, when it wrote one, else `HTTP <status>`. A
+request the API did not answer reads `Network error contacting Django`. The message never
+carries an address or a page: those are in the server log.
+
 `channel.subscribe` answers `FORBIDDEN` only when the API refused. Any other failure
 is `BACKEND_ERROR`: the room is not joined, so send it again later.
 
