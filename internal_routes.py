@@ -121,8 +121,9 @@ MAX_APP_CARD_BODY_BYTES = 8192
 def build_app_card(payload) -> tuple[str, dict] | None:
     """`(user id, the card)` for a request body, or None if it is malformed.
 
-    `{"userId": str, "card": {"tag", "title", "body", "url", "icon"?}}`: the notification
+    `{"userId": str, "card": {"apps", "tag", "title", "body", "url", "icon"?}}`: the notification
     genos-api would push to a browser, for the member's desktop app to show instead (MIP-3655).
+    `apps` are the device ids of the apps it is for: the others in the room leave it alone.
     `url` is a path inside Genos, never another site.
     """
     if not isinstance(payload, dict):
@@ -139,7 +140,10 @@ def build_app_card(payload) -> tuple[str, dict] | None:
     icon = card.get("icon")
     if icon is not None and not isinstance(icon, str):
         return None
-    return user_id, {"tag": tag, "title": title, "body": body, "url": url, "icon": icon}
+    apps = card.get("apps")
+    if not isinstance(apps, list) or not apps or not all(_is_text_id(app) for app in apps):
+        return None
+    return user_id, {"apps": apps, "tag": tag, "title": title, "body": body, "url": url, "icon": icon}
 
 
 MESSAGE_PATH = "/internal/broadcast/message"

@@ -22,6 +22,7 @@ from utils.internal_auth import SIGNATURE_HEADER, TIMESTAMP_HEADER, sign
 
 SECRET = "sockets-internal-test-secret"
 CARD = {
+    "apps": ["app-1"],
     "tag": "reactions:a1",
     "title": "Bo reacted",
     "body": "",
@@ -86,6 +87,9 @@ def test_a_bad_signature_or_a_large_body_sends_nothing(stack):
         {"url": "https://example.com/"},
         {"url": "//example.com/"},
         {"icon": 1},
+        {"apps": []},
+        {"apps": "app-1"},
+        {"apps": [1]},
     ],
 )
 def test_a_malformed_card_is_refused(change):
