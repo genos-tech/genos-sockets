@@ -473,8 +473,9 @@ class TestPresenceTyping(unittest.TestCase):
         self.assertTrue(client.is_connected("/v3"))
         client.disconnect(namespace="/v3")
 
+    @patch("socketio_events_v3.presence_handlers.django_call", return_value={})
     @patch("socketio_events_v3.connect_handlers.django_call")
-    def test_presence_ping_no_ack(self, mock_call):
+    def test_presence_ping_no_ack(self, mock_call, _mock_me):
         mock_call.side_effect = _connect_dispatch(channels=[])
         client = _v3_connect(self.sio, self.app)
         client.emit("presence.ping", {}, namespace="/v3")
@@ -483,7 +484,7 @@ class TestPresenceTyping(unittest.TestCase):
 
 
 class TestHintsStayInJoinedRooms(unittest.TestCase):
-    """`typing` and `presence.ping` name their room from the client (MIP-715).
+    """`typing` and `presence.ping` reach only rooms the sender belongs in (MIP-715).
 
     A listener sits in channel `c-1` and team `t1`. The sender is u2,
     who is in neither, and names them anyway: the payload names the
@@ -530,21 +531,34 @@ class TestHintsStayInJoinedRooms(unittest.TestCase):
         sender.emit("typing", {"channel_id": "c-1", "channel_kind": 2}, namespace="/v3")
         self.assertEqual(self._heard(listener, "typing"), [])
 
+    def _ping(self, sender, *, team_ids):
+        with (
+            patch(
+                "socketio_events_v3.presence_handlers.django_call",
+                return_value={"id": "u2"},
+            ),
+            patch(
+                "socketio_events.heartbeat_handlers.cached_get",
+                return_value={"teamIds": team_ids},
+            ),
+        ):
+            sender.emit("presence.ping", {}, namespace="/v3")
+
     @patch("socketio_events_v3.connect_handlers.django_call")
     def test_presence_reaches_the_team_from_a_member(self, mock_call):
         listener = self._listener(mock_call)
         sender = self._sender(mock_call, member=True)
-        sender.emit("presence.ping", {}, namespace="/v3")
+        self._ping(sender, team_ids=["t1"])
         heard = self._heard(listener, "presence.changed")
         self.assertEqual(len(heard), 1)
         self.assertEqual(heard[0]["args"][0]["userId"], "u2")
 
     @patch("socketio_events_v3.connect_handlers.django_call")
-    def test_presence_into_a_team_you_are_not_in_is_dropped(self, mock_call):
-        """Connect refused the team room; the ping used to go there anyway."""
+    def test_presence_is_told_to_the_teams_genos_api_names(self, mock_call):
+        """Who hears a ping is genos-api's answer, not the team the connect URL named."""
         listener = self._listener(mock_call)
         sender = self._sender(mock_call, member=False)
-        sender.emit("presence.ping", {}, namespace="/v3")
+        self._ping(sender, team_ids=["t-other"])
         self.assertEqual(self._heard(listener, "presence.changed"), [])
 
 
