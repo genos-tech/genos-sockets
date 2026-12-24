@@ -143,7 +143,14 @@ def build_app_card(payload) -> tuple[str, dict] | None:
     apps = card.get("apps")
     if not isinstance(apps, list) or not apps or not all(_is_text_id(app) for app in apps):
         return None
-    return user_id, {"apps": apps, "tag": tag, "title": title, "body": body, "url": url, "icon": icon}
+    return user_id, {
+        "apps": apps,
+        "tag": tag,
+        "title": title,
+        "body": body,
+        "url": url,
+        "icon": icon,
+    }
 
 
 MESSAGE_PATH = "/internal/broadcast/message"
