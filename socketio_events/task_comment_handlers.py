@@ -38,6 +38,12 @@ def _refused(response, method_type, task_id) -> bool:
 REFUSED_ACK = {"ok": False, "error": "refused"}
 
 
+def _refused_ack(response) -> dict:
+    """`REFUSED_ACK`, with genos-api's reason when it said why it did not take the text."""
+    refusal = response.get("refusal") if isinstance(response, dict) else None
+    return {**REFUSED_ACK, "refusal": refusal} if refusal else dict(REFUSED_ACK)
+
+
 def register_task_comment_events(socketio):
     @socketio.on("task_comment")
     def handle_task_comment(data):
@@ -46,8 +52,9 @@ def register_task_comment_events(socketio):
         Returns the sender's ack, `{"ok": True, "commentId", "taskCommentCount"}`
         once Django accepted the write and `{"ok": False, "error": ...}` when
         it refused it or the method is unknown, so the app can tell a refused
-        delete from a done one. A client that passes no ack callback ignores
-        it. The room broadcast is unchanged by the ack.
+        delete from a done one. A comment genos-api's filter did not take also
+        has `refusal` (see `utils/refusal.py`). A client that passes no ack
+        callback ignores it. The room broadcast is unchanged by the ack.
         """
         logger.info(f"task_comment: user={request.args.get('userId')}")
 
@@ -73,7 +80,7 @@ def register_task_comment_events(socketio):
                 },
             )
             if _refused(response, method_type, task_id):
-                return dict(REFUSED_ACK)
+                return _refused_ack(response)
 
             mentioned_user_ids = new_task_comment_mentions(
                 access_token=access_token,
@@ -114,7 +121,7 @@ def register_task_comment_events(socketio):
                 },
             )
             if _refused(response, method_type, task_id):
-                return dict(REFUSED_ACK)
+                return _refused_ack(response)
 
             deleted_user_ids, mentioned_user_ids = update_task_comment_mentions(
                 access_token=access_token,
@@ -157,7 +164,7 @@ def register_task_comment_events(socketio):
             # broadcast: peers would drop a comment that still exists, and
             # only a reload would bring it back.
             if _refused(response, method_type, task_id):
-                return dict(REFUSED_ACK)
+                return _refused_ack(response)
 
             response_data = {
                 "wsType": "task",

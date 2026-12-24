@@ -22,6 +22,7 @@ import requests
 from config.config import Config
 from socketio_events_v3._helpers import BackendError, logger
 from utils.internal_auth import relay_headers
+from utils.refusal import refusal_of
 
 
 # Default to the legacy DJANGO_BASEURL host portion in case the dedicated
@@ -159,7 +160,11 @@ def django_call(
         # Only a 403 or 404 is told apart: a client reads it before it gives up on a request.
         api_refusal = _is_api_refusal(body) if response.status_code in (403, 404) else None
         msg = _refusal_text(body) or f"HTTP {response.status_code}"
-        raise BackendError(f"{response.status_code}: {msg}", api_refusal=api_refusal)
+        raise BackendError(
+            f"{response.status_code}: {msg}",
+            api_refusal=api_refusal,
+            refusal=refusal_of(response.status_code, body),
+        )
 
     # 204 No Content and other empty 2xx responses are valid — DELETE
     # endpoints return them. Treat as success with no body.
