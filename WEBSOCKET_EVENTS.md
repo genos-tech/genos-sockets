@@ -75,6 +75,14 @@ of that room send and each of their sockets in the room gets the same event with
 `mentions[]` instead, so each socket still receives it once (genos-api names them in the private `_member_mentions` key, which is
 never relayed). Messages genos-api pushes itself (`/internal/broadcast/message`) are not split.
 
+A message can be on one person's own devices only (MIP-3628). The events about it, from
+`message.created` to `message_pin.removed`, and `channel.created` for a chat only one person has,
+then go to that person's sockets in the room and to nobody else; genos-api names them in the
+private `_only_to` key. When the people of a chat do not count the same replies,
+`message.reply_count_changed` carries each person's own number (private `_reply_counts` key), and `message.created` and
+`message.updated` each person's own fields (private `_copies` key).
+genos-api sends such keys only on a call this service signed (README, "Calls to genos-api").
+
 **`huddle.started` / `huddle.updated` / `huddle.ended`** (MIP-3529) carry `{huddleId, channelId,
 channelKind, participants: [{id, userId}]}`: ids only, no name and no title. `participants` is
 everyone in the call now (not a difference), so replace what you hold; it is empty in
@@ -98,6 +106,7 @@ Delivered only to one person, on every device they have open.
 | `flag.completed` / `flag.uncompleted` | they marked a flagged message done, or reopened it           |
 | `membership.removed`                  | they lost a team, project or chat (removed, left, deleted)  |
 | `todo.changed`                        | their to-do list changed outside the open page (MCP, the agent, another client) |
+| `blocks.changed`                      | they blocked or unblocked somebody: read `GET /api/v3/blocks/` again. Names nobody |
 | `channel.appeared`                    | a chat became visible to them without a `channel.created` (a restored group, a group made over REST) |
 
 **`membership.removed`** (MIP-1371) is sent whenever a membership ends: an owner or editor

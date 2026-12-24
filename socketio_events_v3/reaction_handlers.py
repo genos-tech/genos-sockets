@@ -22,6 +22,7 @@ from flask import request
 from flask_socketio import emit
 
 from socketio_events_v3._helpers import (
+    emit_in_room,
     ensure_correlation_id,
     err_ack,
     logger,
@@ -78,12 +79,16 @@ def register_reaction_events(socketio, namespace):
         bcast_channel_kind = reaction.pop("channelKind", None)
         if bcast_channel_kind is None:
             bcast_channel_kind = channel_kind
+        reaction.pop("_reply_counts", None)
+        only_to = reaction.pop("_only_to", None)
         logger.info(
             f"v3 reaction.add response: activities_count={len(activities)} "
             f"reaction_keys={list(reaction.keys())}"
         )
 
-        emit(
+        emit_in_room(
+            socketio,
+            namespace,
             "reaction.added",
             {
                 "messageId": message_id,
@@ -92,8 +97,8 @@ def register_reaction_events(socketio, namespace):
                 "reaction": reaction,
                 "correlation_id": corr,
             },
-            to=room_for_channel(bcast_channel_kind, bcast_channel_id),
-            namespace=namespace,
+            room_for_channel(bcast_channel_kind, bcast_channel_id),
+            only_to,
         )
 
         for activity in activities:
@@ -156,7 +161,9 @@ def register_reaction_events(socketio, namespace):
         if bcast_channel_kind is None:
             bcast_channel_kind = channel_kind
 
-        emit(
+        emit_in_room(
+            socketio,
+            namespace,
             "reaction.removed",
             {
                 "messageId": message_id,
@@ -168,8 +175,8 @@ def register_reaction_events(socketio, namespace):
                 "emoji": emoji,
                 "correlation_id": corr,
             },
-            to=room_for_channel(bcast_channel_kind, bcast_channel_id),
-            namespace=namespace,
+            room_for_channel(bcast_channel_kind, bcast_channel_id),
+            (result or {}).get("_only_to"),
         )
 
         logger.info(

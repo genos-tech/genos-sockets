@@ -12,7 +12,7 @@ from django_request_handlers.main_handler import (
 )
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
-from utils.inbox_refusal import is_refused
+from utils.inbox_refusal import is_quiet, is_refused
 from utils.verified_identity import resolve_verified_user
 
 logger = CustomLogger.setup_logger()
@@ -124,7 +124,8 @@ def register_join_team_request_events(socketio):
                 emit("request_error", {"message": "Failed to send the request to join the team."})
                 # No acknowledgement: the web app files its "request sent" notice on one.
                 return socketio.server.not_handled
-            send(approver_response, to=approver_response["receiver"], callback=acknowledge)
+            if not is_quiet(approver_response):
+                send(approver_response, to=approver_response["receiver"], callback=acknowledge)
             logger.debug(f"sent inbox to approver {approver_response.get('receiver')}")
 
             item_body = [

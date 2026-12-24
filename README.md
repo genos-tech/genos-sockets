@@ -55,6 +55,15 @@ unset or blank (every browser origin would be refused), if an entry contains
 `*` (allow-all, or an unanchored pattern, both with credentials), or if gevent
 isn't installed (it would serve on the Werkzeug dev server).
 
+## Calls to genos-api
+
+Every call carries the person's own token, and with `SOCKETS_INTERNAL_SECRET` set also
+`X-Genos-Timestamp` and `X-Genos-Signature` over `"<timestamp>." + "relay:" + <token>` (MIP-3628).
+The signature says the call was made here and gives no extra rights. genos-api then adds private
+keys to its answer, all starting with `_`: who in a room an event is for (`_only_to`,
+`_reply_counts`, `_copies`) and whether a new Inbox row is shown live (`_quiet`). They are taken out before
+anything is sent on. Without the secret, or with a genos-api that does not know it, nothing changes.
+
 ## Internal routes (genos-api → this service)
 
 `POST /internal/broadcast/task-comment` re-sends a task-comment change to the
@@ -83,6 +92,12 @@ commits.
   `{teamId}` to that person's `user:<userId>` room on `/v3`, so every tab of the OWNER hears it
   and nobody else does. No to-do content is relayed; the app re-reads its list with its own
   token. Same auth as above; `413` over 1 KB.
+
+`POST /internal/broadcast/own-message` (MIP-3628) is `/internal/broadcast/message` with a `"userId"`
+beside the message: it goes to that person's sockets in the chat's room only.
+
+`POST /internal/broadcast/blocks` (MIP-3628), `{"userId"}`, sends `blocks.changed` to that person's
+own devices, which read their list again. Same auth and limits as `/internal/broadcast/todo`.
 
 `POST /internal/membership/removed` (MIP-1371) takes a person's open sockets out of the
 rooms of what they lost (`WEBSOCKET_EVENTS.md` lists the cases). Removing a row in genos-api does not end a socket

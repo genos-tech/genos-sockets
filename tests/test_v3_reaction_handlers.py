@@ -306,9 +306,9 @@ class TestReactionAdd(ReactionTestBase):
             by_event.setdefault(args[0], []).append((args, kwargs))
 
         # The channel-wide reaction.added broadcast (cleaned reaction payload).
-        self.assertEqual(len(by_event.get("reaction.added", [])), 1)
-        ra_args, _ = by_event["reaction.added"][0]
-        self.assertNotIn("_v3_activities", ra_args[1]["reaction"])
+        added = [e for e in client.get_received("/v3") if e["name"] == "reaction.added"]
+        self.assertEqual(len(added), 1)
+        self.assertNotIn("_v3_activities", added[0]["args"][0]["reaction"])
 
         # Exactly one activity.created — the recipient-less one is skipped.
         activity_calls = by_event.get("activity.created", [])

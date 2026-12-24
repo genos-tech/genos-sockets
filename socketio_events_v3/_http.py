@@ -19,7 +19,9 @@ import os
 
 import requests
 
+from config.config import Config
 from socketio_events_v3._helpers import BackendError, logger
+from utils.internal_auth import relay_headers
 
 
 # Default to the legacy DJANGO_BASEURL host portion in case the dedicated
@@ -100,6 +102,7 @@ def django_call(
             access_token if access_token.startswith("Bearer ") else f"Bearer {access_token}"
         ),
         "Content-Type": "application/json",
+        **relay_headers(Config.SOCKETS_INTERNAL_SECRET, access_token),
         **(extra_headers or {}),
     }
 

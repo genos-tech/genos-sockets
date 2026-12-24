@@ -91,6 +91,17 @@ class JoinRequestRefusedTest(unittest.TestCase):
                 self.assertIsNotNone(ack)
                 self.assertEqual([c.kwargs["to"] for c in send.call_args_list], ["approver", "u1"])
 
+    def test_a_quiet_request_is_filed_and_the_sender_is_answered_the_same(self):
+        for event, module, register, payload in REQUESTS:
+            with self.subTest(event=event):
+                usual = run_request(event, module, register, payload, [dict(FILED), NOTICE])
+                quiet = run_request(
+                    event, module, register, payload, [{**FILED, "_quiet": True}, NOTICE]
+                )
+
+                self.assertEqual(quiet[2:], usual[2:])
+                self.assertEqual([c.kwargs["to"] for c in quiet[0].call_args_list], ["u1"])
+
     def test_a_refused_notice_is_not_sent_to_the_sender(self):
         for event, module, register, payload in REQUESTS:
             with self.subTest(event=event):

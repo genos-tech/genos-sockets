@@ -18,6 +18,12 @@ def is_refused(response, *required: str) -> bool:
     )
 
 
+def is_quiet(response) -> bool:
+    """Take `_quiet` out of a genos-api answer: the new Inbox row is not shown live (MIP-3628).
+    The sender is answered as ever."""
+    return response.pop("_quiet", False) is True
+
+
 def answered_here(response) -> bool:
     """Did this call answer the request? genos-api says `answeredNow: false` when the request
     was answered before, and the requester is then not told (again)."""

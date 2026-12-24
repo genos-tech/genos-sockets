@@ -7,8 +7,9 @@ from cachetools import TTLCache
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from config.config import DJANGO_BASEURL
+from config.config import DJANGO_BASEURL, Config
 from utils.custom_logger import CustomLogger
+from utils.internal_auth import relay_headers
 
 logger = CustomLogger.setup_logger()
 
@@ -112,6 +113,7 @@ def http_request_with_token(
     # Add Authorization header
     headers["Authorization"] = f"Bearer {access_token}"
     headers["Content-Type"] = "application/json"
+    headers.update(relay_headers(Config.SOCKETS_INTERNAL_SECRET, headers["Authorization"]))
 
     sanitized_url = f"{DJANGO_BASEURL}/{_sanitize_url(url)}"
     q = []
