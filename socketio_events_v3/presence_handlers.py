@@ -14,24 +14,24 @@ another tick.
     `typing` so every member's bubble shows "X is typing…".
     No ack. No persistence.
 
-    Only into a room this socket is in. Both events name their room from
-    something the client chose (the payload's channel, the connect URL's
-    team), and every room here is joined only after Django says yes, so
-    "already in it" is the membership check — without it anyone could
-    announce themselves into any channel or team by naming it.
+    Only into a room this socket is in. The room is named by something the
+    client chose (the payload's channel), and every room here is joined only
+    after Django says yes, so "already in it" is the membership check —
+    without it anyone could announce themselves into any channel by naming it.
 
     The frontend clears the indicator after TYPING_TIMEOUT_MS (5s);
     if the user keeps typing, the next emit refreshes the timeout.
 
   presence.ping:
-    Heartbeat from any active session. We re-broadcast as
-    `presence.changed` to the user's team room with status="online"
-    and ts=server-now. Other team members' tabs update the green-dot
-    next to this user's avatar.
+    Sent by the phone app about once a minute while it is in the
+    foreground. It is told to the same people as the web's `heartbeat`
+    (`user/presence/teams/`), as `userStatus` on `/` and as
+    `presence.changed` on `/v3`. Who the sender is and whether they
+    appear offline are genos-api's answers; the payload is not read.
     No ack. No persistence.
 
-    The frontend treats absence of heartbeats for PRESENCE_TIMEOUT_MS
-    (60s) as offline.
+    Each client treats a person it has not heard from for a while as
+    offline.
 """
 
 from datetime import datetime, timezone
@@ -40,10 +40,12 @@ from flask import request
 from flask_socketio import emit, rooms
 
 from socketio_events_v3._helpers import (
+    BackendError,
     logger,
     room_for_channel,
     room_for_team,
 )
+from socketio_events_v3._http import django_call, get
 from utils import flood_limits
 
 
@@ -86,36 +88,57 @@ def register_presence_events(socketio, namespace):
         )
 
     @socketio.on("presence.ping", namespace=namespace)
-    def handle_presence_ping(payload):
-        """Broadcast `presence.changed` to the user's team room.
+    def handle_presence_ping(payload=None):
+        """Tell the people who see this person's web status that they are here.
 
-        The team_id is read from connect-time query args, NOT the
-        payload. Those are the client's too, though, and connect joins
-        the team room only for a team the user is in, so the ping is
-        sent only when that join happened.
+        Nothing is sent unless genos-api says who the token is and whether
+        they appear offline. That is asked at every ping, not cached: a
+        change made on the web holds from the next one.
         """
         if not flood_limits.allow_event(request.sid, namespace, "presence.ping"):
             return
+        # Verified against the token at connect.
         user_id = request.args.get("userId")
-        team_id = request.args.get("teamId")
-        if not user_id or not team_id:
-            # Anonymous / pre-auth ping; can't broadcast presence
-            # without a target room, so drop silently.
+        access_token = request.headers.get("Authorization")
+        if not user_id or not access_token:
             return
-        room = room_for_team(team_id)
-        if room not in rooms(namespace=namespace):
-            return
-        emit(
-            "presence.changed",
-            {
-                "userId": user_id,
-                "status": "online",
-                "ts": datetime.now(timezone.utc).isoformat(),
-            },
-            to=room,
-            namespace=namespace,
-            include_self=False,
+        # Here because `heartbeat_handlers` imports this package.
+        from socketio_events.heartbeat_handlers import (
+            audience_of,
+            presence_changed,
+            presence_state,
+            user_status,
         )
-        # Verbose at debug level only — presence pings happen every
-        # ~30s per active session and would otherwise dominate the log.
-        logger.debug(f"v3 presence.ping user={user_id} team={team_id}")
+
+        try:
+            me = django_call(access_token=access_token, method=get, url="api/v2/user/me/")
+        except BackendError as e:
+            logger.warning(f"v3 presence.ping: could not read the setting user={user_id} err={e}")
+            return
+        if not isinstance(me, dict) or str(me.get("id")) != str(user_id):
+            return
+
+        # `cached_get` adds `Bearer` itself.
+        team_ids, card = audience_of(access_token.removeprefix("Bearer "), user_id, fresh=True)
+        state = presence_state(
+            {
+                "isOfflineForced": "true" if me.get("is_offline_forced") else "false",
+                "customStatus": me.get("custom_status") or "",
+                "customStatusExpiry": me.get("custom_status_expiry"),
+                # With its offset: the web reads it to tell who is still here.
+                "tsLastSeen": datetime.now(timezone.utc)
+                .isoformat(timespec="milliseconds")
+                .replace("+00:00", "Z"),
+            }
+        )
+        user = {**card, **state, "isOnline": True}
+        presence = presence_changed(user)
+        for team_id in team_ids:
+            socketio.send(user_status(user, team_id), to=team_id, namespace="/")
+            socketio.emit(
+                "presence.changed",
+                presence,
+                to=room_for_team(team_id),
+                namespace=namespace,
+                skip_sid=request.sid,
+            )

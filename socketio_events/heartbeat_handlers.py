@@ -52,30 +52,36 @@ def register_heartbeat_events(socketio):
         if not isinstance(beat, dict) or not beat:
             return
 
-        team_ids, card = _audience(access_token, connected_user_id, beat)
-        user = {**card, **_presence_state(beat), "isOnline": True}
-        # The same, for a client that listens on `/v3` only (the phone app):
-        # who and whether, under the id connect verified.
-        presence = {
-            "userId": str(card["userId"]),
-            "status": "offline" if user.get("isOfflineForced") == "true" else "online",
-            "ts": datetime.now(timezone.utc).isoformat(),
-        }
+        team_ids, card = audience_of(access_token, connected_user_id, beat)
+        user = {**card, **presence_state(beat), "isOnline": True}
+        # The same, for a client that listens on `/v3` only (the phone app).
+        presence = presence_changed(user)
 
         for team_id in team_ids:
-            send(
-                # `teamId` is the room's own, so a sender nobody has seen
-                # yet is filed under the team that heard them. A known
-                # sender keeps the team their roster row says (the client
-                # pins it, see genos-frontend `withStoredIdentity`).
-                {"wsType": "userStatus", "user": {**user, "teamId": team_id}},
-                to=team_id,
-                callback=acknowledge,
-            )
+            send(user_status(user, team_id), to=team_id, callback=acknowledge)
             socketio.emit("presence.changed", presence, to=room_for_team(team_id), namespace="/v3")
 
 
-def _presence_state(beat) -> dict:
+def user_status(user, team_id) -> dict:
+    """What the web is told in one team room.
+
+    `teamId` is the room's own, so a sender nobody has seen yet is filed under
+    the team that heard them. A known sender keeps the team their roster row
+    says (the client pins it, see genos-frontend `withStoredIdentity`).
+    """
+    return {"wsType": "userStatus", "user": {**user, "teamId": team_id}}
+
+
+def presence_changed(user) -> dict:
+    """What `/v3` is told: who and whether, under the id connect verified."""
+    return {
+        "userId": str(user["userId"]),
+        "status": "offline" if user.get("isOfflineForced") == "true" else "online",
+        "ts": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def presence_state(beat) -> dict:
     """The part of a beat the sender is the authority on.
 
     The socket layer used to rebroadcast the beat's whole `user` object:
@@ -104,7 +110,7 @@ def _presence_state(beat) -> dict:
     return state
 
 
-def _audience(access_token, connected_user_id, beat=None) -> tuple:
+def audience_of(access_token, connected_user_id, beat=None, fresh=False) -> tuple:
     """The team rooms a heartbeat goes to, and the card it is sent with.
 
     Both come from one Django answer (`user/presence/teams/`): the rooms
@@ -121,8 +127,11 @@ def _audience(access_token, connected_user_id, beat=None) -> tuple:
     tabs would then adopt, see genos-frontend `useReconcileMyselfAvatar`).
     At most once per window per person, and the beat's avatar is only
     ever the trigger, never the value.
+
+    A `presence.ping` has no avatar to compare, so it asks with `fresh`: an
+    old picture sent to one's own web tabs would be taken up by them.
     """
-    audience = _presence_audience(access_token, connected_user_id)
+    audience = _presence_audience(access_token, connected_user_id, fresh=fresh)
     if (
         isinstance(audience, dict)
         and isinstance(audience.get("profile"), dict)

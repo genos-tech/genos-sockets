@@ -32,7 +32,7 @@ logger = CustomLogger.setup_logger()
 
 # `burst:per_second` per event. Defaults sit far above the real client:
 # typing is debounced to one emit per couple of seconds, presence.ping and
-# heartbeat come about every 30 s.
+# heartbeat come about once a minute.
 DEFAULT_RATES = {
     "typing": "6:1",
     "presence.ping": "3:0.1",

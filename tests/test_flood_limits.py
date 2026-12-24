@@ -138,8 +138,12 @@ def test_presence_flood_is_dropped_before_it_reaches_the_team(monkeypatch):
     listener = _connect(sio, app, "userId=u1&teamId=t1")
     sender = _connect(sio, app, "userId=u2&teamId=t1", user_id="u2")
     listener.get_received(namespace="/v3")
-    for _ in range(8):
-        sender.emit("presence.ping", {}, namespace="/v3")
+    with (
+        patch("socketio_events_v3.presence_handlers.django_call", return_value={"id": "u2"}),
+        patch("socketio_events.heartbeat_handlers.cached_get", return_value={"teamIds": ["t1"]}),
+    ):
+        for _ in range(8):
+            sender.emit("presence.ping", {}, namespace="/v3")
     assert len(_heard(listener, "presence.changed")) == 1
 
 

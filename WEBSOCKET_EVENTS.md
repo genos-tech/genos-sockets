@@ -138,6 +138,12 @@ which hangs off the task signal rather than `Activity` for exactly this.
 | ------------------ | --------------------------------------- |
 | `presence.changed` | a teammate comes online or goes offline |
 
+A person reports in with the web's `heartbeat` (on `/`) or the phone app's `presence.ping`
+(on `/v3`, empty payload, about once a minute while the app is in the foreground). Both are told
+to the team rooms genos-api names for that person (`user/presence/teams/`): `userStatus` on `/`,
+`presence.changed` on `/v3`. For a `presence.ping`, whether the person appears offline is read
+from genos-api each time, and nothing is told while it cannot be read.
+
 ## A refused connect
 
 A connect that is refused because the API was slow or failing arrives as
