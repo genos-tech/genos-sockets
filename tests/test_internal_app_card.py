@@ -22,12 +22,14 @@ from utils.internal_auth import SIGNATURE_HEADER, TIMESTAMP_HEADER, sign
 
 SECRET = "sockets-internal-test-secret"
 CARD = {
+    "id": "c-1",
     "apps": ["app-1"],
     "tag": "reactions:a1",
     "title": "Bo reacted",
     "body": "",
     "url": "/workspace/x",
     "icon": None,
+    "messageId": None,
 }
 PUSH = {"userId": "u-1", "card": CARD}
 
@@ -88,6 +90,8 @@ def test_a_bad_signature_or_a_large_body_sends_nothing(stack):
         {"url": "//example.com/"},
         {"icon": 1},
         {"apps": []},
+        {"id": ""},
+        {"messageId": 1},
         {"apps": "app-1"},
         {"apps": [1]},
     ],

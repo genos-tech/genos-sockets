@@ -121,9 +121,11 @@ MAX_APP_CARD_BODY_BYTES = 8192
 def build_app_card(payload) -> tuple[str, dict] | None:
     """`(user id, the card)` for a request body, or None if it is malformed.
 
-    `{"userId": str, "card": {"apps", "tag", "title", "body", "url", "icon"?}}`: the notification
+    `{"userId": str, "card": {"id", "apps", "tag", "title", "body", "url", "icon"?,
+    "messageId"?}}`: the notification
     genos-api would push to a browser, for the member's desktop app to show instead (MIP-3655).
-    `apps` are the device ids of the apps it is for: the others in the room leave it alone.
+    `apps` are the device ids of the apps it is for: the others in the room leave it alone. They
+    tell genos-api that the card with this `id` came.
     `url` is a path inside Genos, never another site.
     """
     if not isinstance(payload, dict):
@@ -137,19 +139,26 @@ def build_app_card(payload) -> tuple[str, dict] | None:
         return None
     if not tag or not title or not url.startswith("/") or url.startswith("//"):
         return None
-    icon = card.get("icon")
-    if icon is not None and not isinstance(icon, str):
+    icon, message_id = card.get("icon"), card.get("messageId")
+    if any(value is not None and not isinstance(value, str) for value in (icon, message_id)):
         return None
     apps = card.get("apps")
-    if not isinstance(apps, list) or not apps or not all(_is_text_id(app) for app in apps):
+    if (
+        not _is_text_id(card.get("id"))
+        or not isinstance(apps, list)
+        or not apps
+        or not all(_is_text_id(app) for app in apps)
+    ):
         return None
     return user_id, {
+        "id": card["id"],
         "apps": apps,
         "tag": tag,
         "title": title,
         "body": body,
         "url": url,
         "icon": icon,
+        "messageId": message_id,
     }
 
 
