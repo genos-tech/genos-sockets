@@ -326,12 +326,14 @@ def register_channel_events(socketio, namespace):
                 namespace=namespace,
             )
 
-        # New members: full channel payload to their user room so their
-        # FE adds the channel to its list.
+        # New members: the channel to their user room so their FE adds it to
+        # its list. The detail was read as the person who adds: what is the
+        # latest message, and how many are unread, each new member asks for
+        # themselves (the FE reads the list again when there is none).
         for member in added:
             emit(
                 "channel.created",
-                {**channel, "correlation_id": corr},
+                {**channel, "latestMessage": None, "unreadCount": 0, "correlation_id": corr},
                 to=room_for_user(member["userId"]),
                 namespace=namespace,
             )

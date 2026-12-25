@@ -232,6 +232,20 @@ class TestHttpRequestWithToken(unittest.TestCase):
         self.assertTrue(called_url.startswith("http://localhost:8890/api/v2/"))
         self.assertTrue(called_url.endswith("/"))
 
+    @patch("django_request_handlers.main_handler._session")
+    def test_a_query_value_stays_one_value(self, mock_session):
+        mock_session.get.return_value = MagicMock()
+
+        http_request_with_token(
+            access_token="tok",
+            method=methodType.GET,
+            url="task/comment/",
+            queries={"task_id": "7&user_id=9#", "n": 3},
+        )
+
+        called_url = mock_session.get.call_args[0][0]
+        self.assertTrue(called_url.endswith("task/comment/?task_id=7%26user_id%3D9%23&n=3"))
+
 
 if __name__ == "__main__":
     unittest.main()

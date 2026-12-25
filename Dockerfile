@@ -34,5 +34,9 @@ RUN pipenv sync
 
 COPY . .
 
+# The process is not root and can only read the code, which stays root's (MIP-3828).
+RUN useradd --system --no-create-home genos
+USER genos
+
 EXPOSE 8889
 CMD ["python", "app.py"]

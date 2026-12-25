@@ -1,6 +1,7 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
+from urllib.parse import urlencode
 
 import requests
 from cachetools import TTLCache
@@ -117,12 +118,8 @@ def http_request_with_token(
     headers.update(relay_headers(Config.SOCKETS_INTERNAL_SECRET, headers["Authorization"]))
 
     sanitized_url = f"{DJANGO_BASEURL}/{_sanitize_url(url)}"
-    q = []
-    for k, v in queries.items():
-        q.append(f"{k}={v}")
-
-    if q != []:
-        sanitized_url += "?{}".format("&".join(q))
+    if queries:
+        sanitized_url += "?" + urlencode({k: str(v) for k, v in queries.items()})
 
     try:
         match method:
