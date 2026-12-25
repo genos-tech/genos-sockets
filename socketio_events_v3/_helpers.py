@@ -14,6 +14,7 @@ Three concerns live here:
 """
 
 import functools
+import re
 import traceback
 import uuid
 
@@ -55,6 +56,20 @@ def err_ack(code, message, correlation_id=None, api_refusal=None, refusal=None):
     return ack
 
 
+# What no id holds: a slash, a space, or a character with a meaning in an address.
+_NOT_IN_AN_ID = re.compile(r"[\s/\\?#%]|\.\.")
+
+
+def _has_a_broken_id(payload):
+    """Whether an id of the payload is text that is not an id. `correlation_id` is the client's
+    own mark and never goes into an address."""
+    return any(
+        name.endswith("_id") and isinstance(value, str) and _NOT_IN_AN_ID.search(value)
+        for name, value in payload.items()
+        if name != "correlation_id"
+    )
+
+
 def with_ack(event_name):
     """Decorator: wrap a handler body so unhandled exceptions become an
     `err_ack("INTERNAL", ...)` instead of a silent crash.
@@ -77,6 +92,9 @@ def with_ack(event_name):
         def wrapped(payload=None):
             payload = payload or {}
             corr = payload.get("correlation_id")
+            if _has_a_broken_id(payload):
+                logger.warning(f"v3 {event_name} refused: an id that is not one, corr={corr}")
+                return err_ack("VALIDATION_FAILED", "Invalid id.", correlation_id=corr)
             try:
                 ack = fn(payload)
                 # If the handler forgot to return an ack, build a generic
