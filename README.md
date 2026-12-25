@@ -103,6 +103,11 @@ own devices, which read their list again. Same auth and limits as `/internal/bro
 `huddle.dismissed` to that person's own devices, so a ringing huddle they declined on one stops on
 the others. Same auth as the rest.
 
+`POST /internal/broadcast/activity-read` (MIP-3926), `{"userId", "activityIds", "isRead"}`, sends
+`activity.read_changed` to that person's own devices, so an activity marked done or not done on one
+shows so on the others. Same auth as the rest. An older sockets answers 404, which genos-api only
+logs.
+
 `POST /internal/membership/removed` (MIP-1371) takes a person's open sockets out of the
 rooms of what they lost (`WEBSOCKET_EVENTS.md` lists the cases). Removing a row in genos-api does not end a socket
 that has already joined a room, so the person kept receiving a project's task events and a

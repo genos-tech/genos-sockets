@@ -109,6 +109,32 @@ def build_activity_push(payload) -> tuple[str, dict] | None:
     return user_id, activity
 
 
+ACTIVITY_READ_PATH = "/internal/broadcast/activity-read"
+# A user id, up to a feed page of activity ids, and the flag.
+MAX_ACTIVITY_READ_IDS = 200
+MAX_ACTIVITY_READ_BODY_BYTES = 16384
+
+
+def build_activity_read(payload) -> tuple[str, dict] | None:
+    """`(user id, data)` for a request body, or None if it is malformed (MIP-3926).
+
+    `{"userId": str, "activityIds": [str], "isRead": bool}`: that person marked these activities
+    done, or not done, on one of their devices. Ids and the flag only, to their own room.
+    """
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("userId")
+    ids = payload.get("activityIds")
+    is_read = payload.get("isRead")
+    if not _is_text_id(user_id) or not isinstance(is_read, bool):
+        return None
+    if not isinstance(ids, list) or not 0 < len(ids) <= MAX_ACTIVITY_READ_IDS:
+        return None
+    if not all(_is_text_id(i) for i in ids):
+        return None
+    return user_id, {"activityIds": ids, "isRead": is_read}
+
+
 INBOX_PATH = "/internal/broadcast/inbox"
 # A user id and a team id: nothing else rides on it.
 MAX_INBOX_BODY_BYTES = 1024
@@ -626,6 +652,36 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         user_id, activity = pushed
 
         socketio.emit("activity.created", activity, to=f"user:{user_id}", namespace=V3_NAMESPACE)
+        return jsonify({"ok": True}), 200
+
+    @app.post(ACTIVITY_READ_PATH)
+    def broadcast_activity_read():
+        """A person marked activities done or not done (MIP-3926): send `activity.read_changed`
+        to their own `/v3` room, so their other tabs and devices show it."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_ACTIVITY_READ_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_ACTIVITY_READ_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal activity-read push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_activity_read(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        user_id, data = pushed
+
+        socketio.emit("activity.read_changed", data, to=f"user:{user_id}", namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
     # Something changed in a member's Inbox with no socket handler to announce it (MIP-1627: a
