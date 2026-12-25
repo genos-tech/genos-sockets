@@ -99,6 +99,10 @@ beside the message: it goes to that person's sockets in the chat's room only.
 `POST /internal/broadcast/blocks` (MIP-3628), `{"userId"}`, sends `blocks.changed` to that person's
 own devices, which read their list again. Same auth and limits as `/internal/broadcast/todo`.
 
+`POST /internal/broadcast/huddle-dismissed` (MIP-3895), `{"userId", "huddleId"}`, sends
+`huddle.dismissed` to that person's own devices, so a ringing huddle they declined on one stops on
+the others. Same auth as the rest.
+
 `POST /internal/membership/removed` (MIP-1371) takes a person's open sockets out of the
 rooms of what they lost (`WEBSOCKET_EVENTS.md` lists the cases). Removing a row in genos-api does not end a socket
 that has already joined a room, so the person kept receiving a project's task events and a

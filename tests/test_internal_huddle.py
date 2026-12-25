@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import internal_routes
 from internal_routes import (
+    HUDDLE_DISMISSED_PATH,
     HUDDLE_PATH,
     MAX_HUDDLE_BODY_BYTES,
     MAX_HUDDLE_PARTICIPANTS,
@@ -276,3 +277,46 @@ def test_with_no_secret_configured_everything_is_refused():
     sio = SocketIO(app)
     register_internal_routes(app, sio, secret="")
     assert _post(app.test_client(), PUSH, secret="").status_code == 503
+
+
+# --- "Not now" reaches the person's own devices only (MIP-3895) -----------------
+
+
+def _dismiss(http, payload, *, secret=SECRET):
+    body = json.dumps(payload).encode()
+    ts = str(int(time.time()))
+    return http.post(
+        HUDDLE_DISMISSED_PATH,
+        data=body,
+        headers={
+            TIMESTAMP_HEADER: ts,
+            SIGNATURE_HEADER: sign(secret, ts, body),
+            "Content-Type": "application/json",
+        },
+    )
+
+
+def _dismissals(client):
+    return [m for m in client.get_received("/v3") if m["name"] == "huddle.dismissed"]
+
+
+def test_a_dismissal_reaches_every_device_of_that_person_and_nobody_else(stack):
+    http, clients = stack
+    resp = _dismiss(http, {"userId": ALICE, "huddleId": HUDDLE})
+    assert (resp.status_code, resp.get_json()) == (200, {"ok": True})
+    for device in ("alice1", "alice2"):
+        got = _dismissals(clients[device])
+        assert [m["args"][0] for m in got] == [{"huddleId": HUDDLE}]
+    assert _dismissals(clients["bob"]) == []
+    assert _dismissals(clients["carol"]) == []
+
+
+def test_a_wrongly_signed_or_malformed_dismissal_sends_nothing(stack):
+    http, clients = stack
+    good = {"userId": ALICE, "huddleId": HUDDLE}
+    assert _dismiss(http, good, secret="another-secret").status_code == 401
+    assert http.post(HUDDLE_DISMISSED_PATH, json=good).status_code == 401
+    for bad in ({}, {"userId": ALICE}, {"huddleId": HUDDLE}, {**good, "userId": 5}, [good]):
+        assert _dismiss(http, bad).status_code == 400
+    assert _dismiss(http, {**good, "huddleId": "x" * 600}).status_code == 413
+    assert all(_dismissals(c) == [] for c in clients.values())
