@@ -456,7 +456,12 @@ class ChannelMemberAddTests(unittest.TestCase):
         # POST reads "members"; GET detail reads "channel" — both off one dict.
         mock_call.return_value = {
             "members": [{"userId": "u2"}, {"userId": "u3"}],
-            "channel": {"id": "c-1", "kind": 2},
+            "channel": {
+                "id": "c-1",
+                "kind": 2,
+                "latestMessage": {"bodyText": "as the adder reads it"},
+                "unreadCount": 4,
+            },
         }
         client = v3_connect(self.sio, self.app)
 
@@ -493,6 +498,8 @@ class ChannelMemberAddTests(unittest.TestCase):
         for c in created:
             self.assertEqual(c.args[1]["id"], "c-1")
             self.assertEqual(c.args[1]["correlation_id"], "ma-1")
+            self.assertIsNone(c.args[1]["latestMessage"])
+            self.assertEqual(c.args[1]["unreadCount"], 0)
         client.disconnect(namespace="/v3")
 
     @patch("socketio_events_v3.connect_handlers.django_call")

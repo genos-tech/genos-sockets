@@ -17,6 +17,11 @@ NOT_CF = "198.51.100.7"
 VISITOR = "203.0.113.9"
 
 
+@pytest.fixture(autouse=True)
+def behind_our_zone(monkeypatch):
+    monkeypatch.setenv("TRUST_CLOUDFLARE_IP", "1")
+
+
 def _request(forwarded, cf=None, remote="10.0.0.1"):
     headers = {}
     if forwarded is not None:
@@ -56,8 +61,8 @@ def test_the_header_is_ignored_with_no_trusted_proxy(monkeypatch):
     assert flood_limits.client_ip(_request(CF_EDGE, VISITOR)) == "10.0.0.1"
 
 
-def test_kill_switch(monkeypatch):
-    monkeypatch.setenv("TRUST_CLOUDFLARE_IP", "0")
+def test_off_unless_asked_for(monkeypatch):
+    monkeypatch.delenv("TRUST_CLOUDFLARE_IP")
     assert flood_limits.client_ip(_request(CF_EDGE, VISITOR)) == CF_EDGE
 
 

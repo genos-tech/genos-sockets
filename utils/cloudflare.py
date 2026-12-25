@@ -3,7 +3,8 @@
 The same rule as genos-api's `origin/middleware/real_client_ip.py`: Cloudflare puts the
 visitor's address in `CF-Connecting-IP`, and that header is believed only when the peer our own
 proxy saw is inside a published Cloudflare range. Anything else leaves the address as it was, so
-without Cloudflare in front this changes nothing. `TRUST_CLOUDFLARE_IP=0` switches it off.
+anyone who sends through Cloudflare could name any address. So it is off here unless
+`TRUST_CLOUDFLARE_IP=1`: set that only when every connection comes through our own Cloudflare zone.
 
 The list is https://www.cloudflare.com/ips-v4 and `ips-v6`; `scripts/check_cloudflare_ranges.py`
 compares it with the live one. This module only judges the values it is given and logs nothing.
@@ -59,12 +60,7 @@ def is_cloudflare_address(value):
 
 
 def _enabled():
-    return os.environ.get("TRUST_CLOUDFLARE_IP", "1").strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    return os.environ.get("TRUST_CLOUDFLARE_IP", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def visitor_address(last_hop, connecting_ip):
