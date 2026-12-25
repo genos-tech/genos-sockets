@@ -101,6 +101,7 @@ Delivered only to one person, on every device they have open.
 | `activity.created`                    | something needs their attention — mention, assignment, reply |
 | `channel.created`                     | they were added to a new channel                             |
 | `read.advanced`                       | their read cursor moved (possibly from another device)       |
+| `activity.read_changed`               | they marked activities done or not done: `{activityIds, isRead}` |
 | `pin.added` / `pin.removed`           | they pinned or unpinned a chat in their sidebar              |
 | `flag.added` / `flag.removed`         | they flagged or cleared a message                            |
 | `flag.completed` / `flag.uncompleted` | they marked a flagged message done, or reopened it           |
