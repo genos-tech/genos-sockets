@@ -102,6 +102,15 @@ def register_subscribe_events(socketio, namespace):
                 correlation_id=corr,
             )
 
+        # The room is the one that was asked for, or none.
+        if str(channel["id"]).lower() != str(channel_id).lower():
+            logger.warning(f"v3 channel.subscribe answer for another channel={str(channel_id)[:80]!r}")
+            return err_ack(
+                "BACKEND_ERROR",
+                "Unexpected Django response shape.",
+                correlation_id=corr,
+            )
+
         join_room(room_for_channel(channel["kind"], channel["id"]))
         logger.info(
             f"v3 channel.subscribe ok user={request.args.get('userId')} "

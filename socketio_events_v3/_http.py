@@ -16,6 +16,7 @@ through the legacy `http_request_with_token` for two reasons:
 """
 
 import os
+import re
 
 import requests
 
@@ -46,6 +47,11 @@ DJANGO_HOST = _derive_django_host()
 # legacy module's pattern (it also keeps a module-level session).
 _session = requests.Session()
 DEFAULT_TIMEOUT = (3, 10)
+
+# The only addresses this service asks for: plain segments, each closed by a slash. The ids in
+# them come from the client, so anything else (a dot, a query, an encoded character) is refused
+# here, once for every handler.
+_PATH_RE = re.compile(r"(?:[A-Za-z0-9_-]+/)+")
 
 # Sent on a call whose result THIS service announces to the room itself (MIP-1719): it tells
 # genos-api not to announce the same thing a second time. Not a credential, and not trusted for
@@ -101,7 +107,9 @@ def django_call(
                     just the raw token — we forward as-is to Django).
       method:       methodType enum (GET/POST/PUT/DELETE).
       url:          path relative to DJANGO_HOST (e.g. "api/v3/channels/").
-                    Leading slash is fine, will be stripped.
+                    Leading slash is fine, will be stripped. Only letters,
+                    digits, `_` and `-` between the slashes, and a slash at
+                    the end; a query goes in `queries`.
       data:         optional JSON body.
       queries:      optional dict for the querystring.
       extra_headers: optional dict of additional request headers.
@@ -110,6 +118,9 @@ def django_call(
       Parsed JSON body (dict or list).
     """
     path = url.lstrip("/")
+    if not _PATH_RE.fullmatch(path):
+        logger.warning(f"v3 django_call refused an address: {path[:200]!r}")
+        raise BackendError("400: Invalid id.")
     full_url = f"{DJANGO_HOST}/{path}"
     headers = {
         "Authorization": (
