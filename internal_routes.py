@@ -471,6 +471,27 @@ def build_huddle_push(payload) -> tuple[str, str, dict] | None:
     )
 
 
+HUDDLE_DISMISSED_PATH = "/internal/broadcast/huddle-dismissed"
+# Two ids.
+MAX_HUDDLE_DISMISSED_BODY_BYTES = 512
+
+
+def build_huddle_dismissed(payload) -> tuple[str, dict] | None:
+    """`(user id, data)` for a request body, or None if it is malformed (MIP-3895).
+
+    `{"userId": str, "huddleId": str}`: that person said "Not now" to a ringing huddle, or closed
+    its missed notice, on one of their devices, so the others stop too. It goes to that person's
+    own room only: nobody else, the caller included, is told.
+    """
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("userId")
+    huddle_id = payload.get("huddleId")
+    if not (_is_text_id(user_id) and _is_text_id(huddle_id)):
+        return None
+    return user_id, {"huddleId": huddle_id}
+
+
 def rooms_to_leave(removal: dict) -> dict[str, list[str]]:
     """{namespace: rooms} the removed person's sockets must leave."""
     from socketio_events.connect_handlers import project_room
@@ -762,6 +783,36 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         event, room, data = pushed
 
         socketio.emit(event, data, to=room, namespace=V3_NAMESPACE)
+        return jsonify({"ok": True}), 200
+
+    @app.post(HUDDLE_DISMISSED_PATH)
+    def broadcast_huddle_dismissed():
+        """One person dismissed a huddle's ringing (MIP-3895): send `huddle.dismissed` to their
+        own `/v3` room, so their other tabs and devices stop."""
+        if not signing_secret:
+            return jsonify({"error": "internal broadcast is not configured"}), 503
+
+        if (request.content_length or 0) > MAX_HUDDLE_DISMISSED_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+        body = request.get_data(cache=True)
+        if len(body) > MAX_HUDDLE_DISMISSED_BODY_BYTES:
+            return jsonify({"error": "body too large"}), 413
+
+        if not verify(
+            signing_secret,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
+            body,
+        ):
+            logger.warning("internal huddle-dismissed push refused: bad or stale signature")
+            return jsonify({"error": "unauthorized"}), 401
+
+        pushed = build_huddle_dismissed(request.get_json(silent=True))
+        if pushed is None:
+            return jsonify({"error": "invalid body"}), 400
+        user_id, data = pushed
+
+        socketio.emit("huddle.dismissed", data, to=f"user:{user_id}", namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
     @app.post(MEMBERSHIP_REMOVED_PATH)
