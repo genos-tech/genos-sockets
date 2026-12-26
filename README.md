@@ -99,6 +99,9 @@ beside the message: it goes to that person's sockets in the chat's room only.
 `POST /internal/broadcast/blocks` (MIP-3628), `{"userId"}`, sends `blocks.changed` to that person's
 own devices, which read their list again. Same auth and limits as `/internal/broadcast/todo`.
 
+`POST /internal/broadcast/huddle-ring` (MIP-3965), `{"userId", "huddleId"}`, sends
+`huddle.ring` to that person's own devices when somebody rings them into a running huddle.
+
 `POST /internal/broadcast/huddle-dismissed` (MIP-3895), `{"userId", "huddleId"}`, sends
 `huddle.dismissed` to that person's own devices, so a ringing huddle they declined on one stops on
 the others. Same auth as the rest.
