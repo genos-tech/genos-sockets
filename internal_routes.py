@@ -31,6 +31,8 @@ TASK_COMMENT_PATH = "/internal/broadcast/task-comment"
 # Ids and a count: a few hundred bytes. Anything bigger is not from genos-api.
 MAX_BODY_BYTES = 4096
 ACTIONS = ("created", "edited", "deleted")
+# `ChannelKind.PM` in genos-api.
+PROJECT_CHAT_KIND = 3
 
 
 def _is_id(value) -> bool:
@@ -75,6 +77,40 @@ def build_task_comment_event(payload) -> dict | None:
         event["isDeleted"] = True
         event["taskCommentCount"] = count
     return event
+
+
+# The `/v3` name for the same change (MIP-3740). `server.features` tells a client it is sent.
+TASK_COMMENT_V3_EVENT = "task.comment_changed"
+# Besides the members of the project's chat, only a task's own holders and the project's owner.
+MAX_OUTSIDE_READERS = 10
+
+
+def build_task_comment_v3(payload) -> tuple[list[str], dict] | None:
+    """`(rooms, data)` of `task.comment_changed` on `/v3` for a request body that
+    `build_task_comment_event` took, or None when it names no chat.
+
+    `channelId` is the project's chat: its members are the project's members. `readerIds` are
+    people who may read the task without being one (its assignee or reporter, say). genos-api
+    decides both. Ids only, and no comment text.
+    """
+    from socketio_events_v3._helpers import room_for_channel, room_for_user
+
+    channel_id = payload.get("channelId")
+    readers = payload.get("readerIds", [])
+    if not _is_text_id(channel_id):
+        return None
+    if not isinstance(readers, list) or len(readers) > MAX_OUTSIDE_READERS:
+        return None
+    if not all(_is_text_id(reader) for reader in readers):
+        return None
+    rooms = [room_for_channel(PROJECT_CHAT_KIND, channel_id)]
+    rooms += [room_for_user(reader) for reader in readers]
+    return rooms, {
+        "projectId": payload["projectId"],
+        "taskId": payload["taskId"],
+        "commentId": payload["commentId"],
+        "action": payload["action"],
+    }
 
 
 ACTIVITY_PATH = "/internal/broadcast/activity"
@@ -627,11 +663,17 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
             logger.warning("internal broadcast refused: bad or stale signature")
             return jsonify({"error": "unauthorized"}), 401
 
-        event = build_task_comment_event(request.get_json(silent=True))
+        payload = request.get_json(silent=True)
+        event = build_task_comment_event(payload)
         if event is None:
             return jsonify({"error": "invalid body"}), 400
 
         socketio.send(event, to=f"prj-{event['projectId']}")
+        v3 = build_task_comment_v3(payload)
+        if v3 is not None:
+            rooms, data = v3
+            # One list of rooms, so a socket in two of them hears it once.
+            socketio.emit(TASK_COMMENT_V3_EVENT, data, to=rooms, namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
     @app.post(ACTIVITY_PATH)

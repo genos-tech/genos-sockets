@@ -50,3 +50,14 @@ def test_a_struggling_api_is_not_asked_for_the_full_list(error):
     asked, rooms = connect(BackendError(error))
     assert asked == [IDS]
     assert "channel:2:c1" not in rooms
+
+
+def test_a_socket_is_told_what_this_server_sends():
+    """So that the phone app stops asking for task comments every so often (MIP-3740)."""
+    app, sio = create_v3_app()
+    with patch(V3_CALL, side_effect=connect_dispatch(channels=[])), patch.object(
+        sio, "start_background_task"
+    ):
+        client = v3_connect(sio, app)
+        got = client.get_received("/v3")
+    assert [e["args"][0] for e in got if e["name"] == "server.features"] == [{"taskComments": True}]

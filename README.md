@@ -70,10 +70,12 @@ anything is sent on. Without the secret, or with a genos-api that does not know 
 project room `prj-<projectId>` as the `wsType: "task"` event the app already
 handles. genos-api calls it after it commits a comment written **outside** the
 `task_comment` socket handler (the agent's and MCP's comment tools, undo, plain
-REST), which nothing announced before (MIP-1336).
+REST), which nothing announced before (MIP-1336). It also sends `task.comment_changed` on `/v3`,
+for the phone app (MIP-3740; see [WEBSOCKET_EVENTS.md](WEBSOCKET_EVENTS.md)).
 
 - Body: `{"projectId", "taskId", "commentId", "action": "created"|"edited"|"deleted",
-  "taskCommentCount"?, "isPrivate"?}`. Facts only; no comment text is relayed.
+  "taskCommentCount"?, "isPrivate"?, "channelId"?, "readerIds"?}`. Facts only; no comment text is
+  relayed. `channelId` is the project's chat and `readerIds` the readers of the task outside it.
 - Auth: `X-Genos-Timestamp` (unix seconds, ±60 s) and
   `X-Genos-Signature: sha256=HMAC_SHA256(SOCKETS_INTERNAL_SECRET, "<timestamp>.<raw body>")`.
   The service is public, so this is the only gate. Give it its own secret, not the

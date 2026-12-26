@@ -49,6 +49,9 @@ from socketio_events_v3.resync_handlers import (
 from utils import flood_limits
 from utils.room_retry import fetch_current, join_rooms_later
 
+# What this server tells without being asked, so that a client can stop asking for it.
+SERVER_FEATURES = {"taskComments": True}
+
 # How far before the connect a late join's catch-up reaches, for clocks that differ.
 LATE_JOIN_SINCE_MARGIN = timedelta(seconds=30)
 
@@ -156,6 +159,7 @@ def _join_channels_later(socketio, namespace, sid, user_id, since):
         def send(event, data):
             socketio.emit(event, data, to=sid, namespace=namespace)
 
+        send("server.features", SERVER_FEATURES)
         to_replay = found[:MAX_CHANNELS_PER_RESYNC]
         try:
             verdict = changed_channel_ids(django_call, access_token, since)
@@ -315,6 +319,8 @@ def register_connect_events(socketio, namespace):
         for kind, cid in joined_channels:
             join_room(room_for_channel(kind, cid))
         joined = len(joined_channels)
+        # Only now: what a chat's room is told reaches this socket from here on.
+        emit("server.features", SERVER_FEATURES)
 
         # Reconnect-resync: if the client supplied `?since=<ISO>`, replay
         # missed events per channel via `resync.batch` envelopes. Mirrors
