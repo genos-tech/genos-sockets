@@ -21,7 +21,12 @@ from flask_socketio import SocketIO, join_room
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from internal_routes import TASK_COMMENT_PATH, build_task_comment_event, register_internal_routes
+from internal_routes import (
+    TASK_COMMENT_PATH,
+    build_task_comment_event,
+    build_task_comment_v3,
+    register_internal_routes,
+)
 from utils.internal_auth import (
     MAX_SKEW_SECONDS,
     SIGNATURE_HEADER,
@@ -272,3 +277,84 @@ def test_an_unconfigured_secret_refuses_everything():
         content_type="application/json",
     )
     assert resp.status_code == 503
+
+
+# --- the /v3 event (MIP-3740) -------------------------------------------------
+
+V3 = {**CREATED, "channelId": "c-1", "readerIds": ["u-1"]}
+
+
+def test_the_v3_event_goes_to_the_project_chat_and_to_those_outside_it():
+    rooms, data = build_task_comment_v3(V3)
+    assert rooms == ["channel:3:c-1", "user:u-1"]
+    assert data == CREATED
+
+
+def test_without_readers_it_goes_to_the_chat_alone():
+    rooms, _ = build_task_comment_v3({**CREATED, "channelId": "c-1"})
+    assert rooms == ["channel:3:c-1"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"channelId": 5},
+        {"channelId": "c:1"},
+        {"channelId": "c-1", "readerIds": "u-1"},
+        {"channelId": "c-1", "readerIds": ["u 1"]},
+        {"channelId": "c-1", "readerIds": [f"u-{n}" for n in range(11)]},
+    ],
+)
+def test_no_v3_event_for_a_chat_or_readers_that_are_not_ids(extra):
+    assert build_task_comment_v3({**CREATED, **extra}) is None
+
+
+def _v3_app():
+    app = Flask(__name__)
+    socketio = SocketIO(app, async_mode="threading")
+    register_internal_routes(app, socketio, SECRET)
+
+    @socketio.on("connect", namespace="/v3")
+    def _connect(auth=None):
+        for room in (auth or {}).get("rooms", []):
+            join_room(room)
+
+    def client(*rooms):
+        return socketio.test_client(app, namespace="/v3", auth={"rooms": list(rooms)})
+
+    def post(payload):
+        body = json.dumps(payload).encode()
+        ts = str(int(time.time()))
+        headers = {TIMESTAMP_HEADER: ts, SIGNATURE_HEADER: sign(SECRET, ts, body)}
+        return app.test_client().post(
+            TASK_COMMENT_PATH, data=body, headers=headers, content_type="application/json"
+        )
+
+    return client, post
+
+
+def _heard(client):
+    return [p["args"][0] for p in client.get_received("/v3") if p["name"] == "task.comment_changed"]
+
+
+def test_only_those_named_hear_it_and_each_of_them_once():
+    client, post = _v3_app()
+    member = client("channel:3:c-1", "user:u-2")
+    both = client("channel:3:c-1", "user:u-1")
+    holder = client("user:u-1")
+    other = client("channel:3:c-2", "user:u-3")
+
+    assert post(V3).status_code == 200
+
+    assert _heard(member) == [CREATED]
+    assert _heard(both) == [CREATED]
+    assert _heard(holder) == [CREATED]
+    assert _heard(other) == []
+
+
+def test_a_body_with_no_chat_is_still_taken():
+    client, post = _v3_app()
+    member = client("channel:3:c-1")
+    assert post(CREATED).status_code == 200
+    assert _heard(member) == []

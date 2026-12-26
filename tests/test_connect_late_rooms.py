@@ -227,3 +227,17 @@ def test_legacy_rooms_are_joined_later(failing):
     assert {"u1", "t1", "prj-7"} <= rooms_of(sio, "/")
     assert "prj-8" not in rooms_of(sio, "/")
     assert retried_with == [False]
+
+
+def test_v3_says_what_it_sends_once_the_chats_are_joined():
+    """A client stops asking for task comments on this word (MIP-3740), so not before."""
+    app, sio = create_v3_app()
+    tasks = hold_tasks(sio)
+    with patch(V3_CALL, side_effect=flaky(v3_api(), "api/v3/channels/ids/", 1)):
+        client = v3_connect(sio, app)
+        before = [e["name"] for e in client.get_received("/v3")]
+        run(tasks)
+        after = [e["name"] for e in client.get_received("/v3")]
+
+    assert "server.features" not in before
+    assert after.count("server.features") == 1

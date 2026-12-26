@@ -67,6 +67,7 @@ Delivered to everyone in the conversation.
 | `huddle.started`              | the first person is in a huddle (a call inside the chat)                                               |
 | `huddle.updated`              | someone came into or left the huddle                                                                   |
 | `huddle.ended`                | the huddle is over                                                                                     |
+| `task.comment_changed`        | a comment of a task of this project was written, edited, reacted to or deleted (project chats only)    |
 | `typing`                      | transient typing indicator — never persisted, safe to drop                                             |
 
 In a chat that holds someone outside the team, the room copy of `message.created` and
@@ -83,6 +84,13 @@ private `_only_to` key. When the people of a chat do not count the same replies,
 `message.updated` each person's own fields (private `_copies` key).
 genos-api sends such keys only on a call this service signed (README, "Calls to genos-api").
 
+**`task.comment_changed`** (MIP-3740) carries `{projectId, taskId, commentId, action}`, `action`
+one of `created`, `edited`, `deleted`: ids only, no text. Read the task's comments again. It goes to
+the project chat's room, and to the user rooms of those genos-api names as able to read the task
+without being in that chat (its assignee or reporter, or the project's owner); a socket in both
+hears it once. Sent by genos-api through `/internal/broadcast/task-comment`, for every way a
+comment can be written. The web gets the same change as a `wsType: "task"` message on `/`.
+
 **`huddle.started` / `huddle.updated` / `huddle.ended`** (MIP-3529) carry `{huddleId, channelId,
 channelKind, participants: [{id, userId}]}`: ids only, no name and no title. `participants` is
 everyone in the call now (not a difference), so replace what you hold; it is empty in
@@ -95,6 +103,11 @@ genos-api again: a missed event is not repeated.
 ## User room
 
 Delivered only to one person, on every device they have open.
+
+Once a connection is in its chats' rooms (at once, or later when the chat list arrives late, see
+"Rooms that arrive late"), that socket alone gets `server.features`:
+`{taskComments: true}` says `task.comment_changed` is sent, so a client need not ask for comments
+every so often. A server that sends none has no such event.
 
 | Event                                 | Fires when                                                   |
 | ------------------------------------- | ------------------------------------------------------------ |
