@@ -25,6 +25,7 @@ import internal_routes
 from internal_routes import (
     HUDDLE_DISMISSED_PATH,
     HUDDLE_PATH,
+    HUDDLE_RING_PATH,
     MAX_HUDDLE_BODY_BYTES,
     MAX_HUDDLE_PARTICIPANTS,
     build_huddle_push,
@@ -320,3 +321,45 @@ def test_a_wrongly_signed_or_malformed_dismissal_sends_nothing(stack):
         assert _dismiss(http, bad).status_code == 400
     assert _dismiss(http, {**good, "huddleId": "x" * 600}).status_code == 413
     assert all(_dismissals(c) == [] for c in clients.values())
+
+
+# --- a ring into a running call reaches that person only (MIP-3965) -------------
+
+
+def _ring(http, payload, *, secret=SECRET):
+    body = json.dumps(payload).encode()
+    ts = str(int(time.time()))
+    return http.post(
+        HUDDLE_RING_PATH,
+        data=body,
+        headers={
+            TIMESTAMP_HEADER: ts,
+            SIGNATURE_HEADER: sign(secret, ts, body),
+            "Content-Type": "application/json",
+        },
+    )
+
+
+def _rings(client):
+    return [m for m in client.get_received("/v3") if m["name"] == "huddle.ring"]
+
+
+def test_a_ring_reaches_every_device_of_that_person_and_nobody_else(stack):
+    http, clients = stack
+    resp = _ring(http, {"userId": ALICE, "huddleId": HUDDLE})
+    assert (resp.status_code, resp.get_json()) == (200, {"ok": True})
+    for device in ("alice1", "alice2"):
+        assert [m["args"][0] for m in _rings(clients[device])] == [{"huddleId": HUDDLE}]
+    assert _rings(clients["bob"]) == []
+    assert _rings(clients["carol"]) == []
+
+
+def test_a_wrongly_signed_or_malformed_ring_sends_nothing(stack):
+    http, clients = stack
+    good = {"userId": ALICE, "huddleId": HUDDLE}
+    assert _ring(http, good, secret="another-secret").status_code == 401
+    assert http.post(HUDDLE_RING_PATH, json=good).status_code == 401
+    for bad in ({}, {"userId": ALICE}, {"huddleId": HUDDLE}, {**good, "userId": 5}, [good]):
+        assert _ring(http, bad).status_code == 400
+    assert _ring(http, {**good, "huddleId": "x" * 600}).status_code == 413
+    assert all(_rings(c) == [] for c in clients.values())

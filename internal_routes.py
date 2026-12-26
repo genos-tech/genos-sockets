@@ -498,6 +498,7 @@ def build_huddle_push(payload) -> tuple[str, str, dict] | None:
 
 
 HUDDLE_DISMISSED_PATH = "/internal/broadcast/huddle-dismissed"
+HUDDLE_RING_PATH = "/internal/broadcast/huddle-ring"
 # Two ids.
 MAX_HUDDLE_DISMISSED_BODY_BYTES = 512
 
@@ -516,6 +517,16 @@ def build_huddle_dismissed(payload) -> tuple[str, dict] | None:
     if not (_is_text_id(user_id) and _is_text_id(huddle_id)):
         return None
     return user_id, {"huddleId": huddle_id}
+
+
+def build_huddle_ring(payload) -> tuple[str, dict] | None:
+    """`(user id, data)` for a request body, or None if it is malformed (MIP-3965).
+
+    `{"userId": str, "huddleId": str}`, the shape of a dismissal: somebody in that huddle rings
+    this person into it. It goes to that person's own room only. Who rings is not sent: the app
+    reads it from genos-api.
+    """
+    return build_huddle_dismissed(payload)
 
 
 def rooms_to_leave(removal: dict) -> dict[str, list[str]]:
@@ -841,10 +852,8 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
         socketio.emit(event, data, to=room, namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
 
-    @app.post(HUDDLE_DISMISSED_PATH)
-    def broadcast_huddle_dismissed():
-        """One person dismissed a huddle's ringing (MIP-3895): send `huddle.dismissed` to their
-        own `/v3` room, so their other tabs and devices stop."""
+    def _to_one_person(build, event: str, label: str):
+        """A signed `{"userId", "huddleId"}` body, sent on to that person's own `/v3` room."""
         if not signing_secret:
             return jsonify({"error": "internal broadcast is not configured"}), 503
 
@@ -860,16 +869,28 @@ def register_internal_routes(app, socketio, secret: str | None = None) -> None:
             request.headers.get(SIGNATURE_HEADER),
             body,
         ):
-            logger.warning("internal huddle-dismissed push refused: bad or stale signature")
+            logger.warning("internal %s push refused: bad or stale signature", label)
             return jsonify({"error": "unauthorized"}), 401
 
-        pushed = build_huddle_dismissed(request.get_json(silent=True))
+        pushed = build(request.get_json(silent=True))
         if pushed is None:
             return jsonify({"error": "invalid body"}), 400
         user_id, data = pushed
 
-        socketio.emit("huddle.dismissed", data, to=f"user:{user_id}", namespace=V3_NAMESPACE)
+        socketio.emit(event, data, to=f"user:{user_id}", namespace=V3_NAMESPACE)
         return jsonify({"ok": True}), 200
+
+    @app.post(HUDDLE_DISMISSED_PATH)
+    def broadcast_huddle_dismissed():
+        """One person dismissed a huddle's ringing (MIP-3895): send `huddle.dismissed` to their
+        own `/v3` room, so their other tabs and devices stop."""
+        return _to_one_person(build_huddle_dismissed, "huddle.dismissed", "huddle-dismissed")
+
+    @app.post(HUDDLE_RING_PATH)
+    def broadcast_huddle_ring():
+        """Somebody rings one person into a running huddle (MIP-3965): send `huddle.ring` to
+        their own `/v3` room."""
+        return _to_one_person(build_huddle_ring, "huddle.ring", "huddle-ring")
 
     @app.post(MEMBERSHIP_REMOVED_PATH)
     def membership_removed():
