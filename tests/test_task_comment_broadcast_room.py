@@ -195,6 +195,26 @@ class TestReactionRoom(unittest.TestCase):
         self.assertEqual(activity["activityId"], "2-4-7-0-421")
         self.assertEqual(activity["reactions"][0]["id"], 3)
 
+    @patch(f"{REACTION}.emit")
+    @patch(f"{REACTION}.send")
+    @patch(f"{REACTION}.http_request_with_token")
+    def test_the_authors_own_row_goes_to_the_author_alone(self, mock_http, mock_send, mock_emit):
+        """MIP-4151: the row the API filed, in place of the older one to the whole project."""
+        row = {"recipientUserId": "u2", "id": "a1"}
+        self._react(methodType.POST, self._reacted(_v3_activities=[row]), mock_http)
+        mock_emit.assert_called_once_with("activity.created", row, to="user:u2", namespace="/v3")
+        self.assertEqual(_rooms(mock_send), ["prj-7"])
+        self.assertEqual(mock_send.call_args.args[0]["wsType"], "task")
+
+    @patch(f"{REACTION}.emit")
+    @patch(f"{REACTION}.send")
+    @patch(f"{REACTION}.http_request_with_token")
+    def test_no_row_means_nobody_is_told(self, mock_http, mock_send, mock_emit):
+        """The author reacted to their own comment, or is reading the task."""
+        self._react(methodType.POST, self._reacted(_v3_activities=[]), mock_http)
+        mock_emit.assert_not_called()
+        self.assertEqual(_rooms(mock_send), ["prj-7"])
+
     @patch(f"{REACTION}.send")
     @patch(f"{REACTION}.http_request_with_token")
     def test_a_reaction_to_a_deleted_comment_names_no_author(self, mock_http, mock_send):
