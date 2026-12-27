@@ -3,7 +3,7 @@ import sys
 sys.path.append("..")
 
 from flask import request
-from flask_socketio import send
+from flask_socketio import emit, send
 
 from django_request_handlers.main_handler import (
     describe_response,
@@ -97,9 +97,23 @@ def register_task_comment_reaction_events(socketio):
         # as an activity would file "X reacted to your comment" for a
         # reaction that was just taken back.
         if method_type == methodType.POST.value:
-            activity = _reaction_activity(response, data["reaction_emoji"], connected_user_id)
-            logger.debug(f"`{connected_user_id}` sent to `{send_to}`")
-            send(activity, to=send_to, callback=acknowledge)
+            if "_v3_activities" in response:
+                # The row of the author's feed, to the author alone, as for a comment and for a
+                # reaction in a chat (MIP-4151). It carries the id its push is named after, so
+                # the open page shows one card and not two. Empty: nobody is to be told.
+                for activity in response["_v3_activities"] or []:
+                    recipient = activity.get("recipientUserId")
+                    if recipient:
+                        emit(
+                            "activity.created",
+                            activity,
+                            to=f"user:{recipient}",
+                            namespace="/v3",
+                        )
+            else:
+                # An API from before MIP-4151.
+                activity = _reaction_activity(response, data["reaction_emoji"], connected_user_id)
+                send(activity, to=send_to, callback=acknowledge)
 
         # Send a message to the attendees in the project so they can
         # update their comments in the task.
@@ -119,7 +133,7 @@ def register_task_comment_reaction_events(socketio):
 
 
 def _reaction_activity(response, emoji, connected_user_id) -> dict:
-    """The legacy `activity` a new reaction is announced with."""
+    """The older `activity` a new reaction is announced with, when the API does not send its own."""
     project_id = int(response["projectId"])
     task_id = int(response["task"])
     comment_id = int(response["comment_id"])
