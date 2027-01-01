@@ -8,7 +8,7 @@ from flask import request
 from flask_socketio import send
 
 from django_request_handlers.main_handler import cached_get, describe_response, drop_cached
-from socketio_events_v3._helpers import room_for_team
+from socketio_events_v3._helpers import own_sids, room_for_team
 from utils import flood_limits
 from utils.callback_ack import acknowledge
 from utils.custom_logger import CustomLogger
@@ -52,14 +52,35 @@ def register_heartbeat_events(socketio):
         if not isinstance(beat, dict) or not beat:
             return
 
-        team_ids, card = audience_of(access_token, connected_user_id, beat)
+        team_ids, card, receivers = audience_of(access_token, connected_user_id, beat)
         user = {**card, **presence_state(beat), "isOnline": True}
         # The same, for a client that listens on `/v3` only (the phone app).
         presence = presence_changed(user)
 
+        manager = socketio.server.manager
         for team_id in team_ids:
-            send(user_status(user, team_id), to=team_id, callback=acknowledge)
-            socketio.emit("presence.changed", presence, to=room_for_team(team_id), namespace="/v3")
+            for sid in listeners(manager, "/", team_id, receivers):
+                send(user_status(user, team_id), to=sid, callback=acknowledge)
+            for sid in listeners(manager, "/v3", team_id, receivers):
+                socketio.emit("presence.changed", presence, to=sid, namespace="/v3")
+
+
+def listeners(manager, namespace, team_id, receivers) -> list:
+    """The sockets in one team's room that a card may be sent to.
+
+    The room holds guests and other teams' people too, who are shown only part
+    of the team: `receivers` is genos-api's `{team id: user ids}` of who may
+    hear this sender there. A room it does not list hears nothing. None (an API
+    that does not say yet) is the whole room.
+    """
+    v3 = namespace == "/v3"
+    room = room_for_team(team_id) if v3 else team_id
+    if receivers is None:
+        return [room]
+    named = set(receivers.get(team_id) or [])
+    if v3:
+        return own_sids(manager, namespace, room, named)
+    return own_sids(manager, namespace, room, named, user_room=str)
 
 
 def user_status(user, team_id) -> dict:
@@ -111,11 +132,12 @@ def presence_state(beat) -> dict:
 
 
 def audience_of(access_token, connected_user_id, beat=None, fresh=False) -> tuple:
-    """The team rooms a heartbeat goes to, and the card it is sent with.
+    """The team rooms a heartbeat goes to, the card it is sent with, and who
+    in those rooms may receive it (see `listeners`).
 
-    Both come from one Django answer (`user/presence/teams/`): the rooms
-    as described below, and `profile`, who the sender is as the server
-    knows them. Without a card (the fallback below, or an API that
+    All come from one Django answer (`user/presence/teams/`): the rooms
+    as described below, `receivers`, and `profile`, who the sender is as the
+    server knows them. Without a card (the fallback below, or an API that
     predates MIP-715) the card is just the `userId` connect verified, so
     the beat still says "online" and nothing about who they are; the
     client lays it over the row it already has.
@@ -147,9 +169,16 @@ def audience_of(access_token, connected_user_id, beat=None, fresh=False) -> tupl
         card = audience.get("profile")
         if not isinstance(card, dict) or str(card.get("userId")) != str(connected_user_id):
             card = bare
-        return [str(team_id) for team_id in audience["teamIds"] if team_id], card
+        team_ids = [str(team_id) for team_id in audience["teamIds"] if team_id]
+        receivers = None
+        if "receivers" in audience:
+            # Said but unreadable reaches nobody, not the whole room.
+            receivers = audience["receivers"]
+            receivers = receivers if isinstance(receivers, dict) else {}
+        return team_ids, card, receivers
 
-    return _fallback_team_ids(access_token, connected_user_id), bare
+    team_ids, receivers = _fallback_audience(access_token, connected_user_id)
+    return team_ids, bare, receivers
 
 
 def _presence_audience(access_token, connected_user_id, fresh=False):
@@ -164,8 +193,11 @@ def _presence_audience(access_token, connected_user_id, fresh=False):
     )
 
 
-def _fallback_team_ids(access_token, connected_user_id) -> list:
-    """The team rooms this person's status belongs in.
+def _fallback_audience(access_token, connected_user_id) -> tuple:
+    """The team rooms this person's status belongs in, and who may hear it there.
+
+    Only the teams the person is a member of, and in each only its members: this
+    answer does not say what anyone outside a team shares with the sender.
 
     Not "the teams they can switch into", which is what this used to ask
     (`team/getMyTeams/`) and is a smaller set: it stops at the team
@@ -195,9 +227,15 @@ def _fallback_team_ids(access_token, connected_user_id) -> list:
     )
     if not isinstance(my_teams, list):
         logger.error(f"getMyTeams did not return a team list: {describe_response(my_teams)}")
-        return []
-    return [
-        str(team["teamId"])
+        return [], {}
+    receivers = {
+        str(team["teamId"]): [
+            # The owner need not be listed, and the sender always hears itself.
+            str(connected_user_id),
+            str(team.get("teamOwnerId")),
+            *(str(m.get("userId")) for m in team.get("teamMembers") or []),
+        ]
         for team in my_teams
-        if isinstance(team, dict) and team.get("teamId")
-    ]
+        if isinstance(team, dict) and team.get("teamId") and not team.get("isGuest")
+    }
+    return list(receivers), receivers

@@ -46,7 +46,6 @@ from socketio_events_v3._helpers import (
     BackendError,
     logger,
     room_for_channel,
-    room_for_team,
 )
 from socketio_events_v3._http import django_call, get
 from utils import flood_limits
@@ -108,6 +107,7 @@ def register_presence_events(socketio, namespace):
         # Here because `heartbeat_handlers` imports this package.
         from socketio_events.heartbeat_handlers import (
             audience_of,
+            listeners,
             presence_changed,
             presence_state,
             user_status,
@@ -122,7 +122,9 @@ def register_presence_events(socketio, namespace):
             return
 
         # `cached_get` adds `Bearer` itself.
-        team_ids, card = audience_of(access_token.removeprefix("Bearer "), user_id, fresh=True)
+        team_ids, card, receivers = audience_of(
+            access_token.removeprefix("Bearer "), user_id, fresh=True
+        )
         state = presence_state(
             {
                 "isOfflineForced": "true" if me.get("is_offline_forced") else "false",
@@ -136,11 +138,9 @@ def register_presence_events(socketio, namespace):
         )
         user = {**card, **state, "isOnline": True}
         presence = presence_changed(user)
+        manager = socketio.server.manager
         for team_id in team_ids:
-            socketio.send(user_status(user, team_id), to=team_id, namespace="/")
-            socketio.emit(
-                "presence.changed",
-                presence,
-                to=room_for_team(team_id),
-                namespace=namespace,
-            )
+            for sid in listeners(manager, "/", team_id, receivers):
+                socketio.send(user_status(user, team_id), to=sid, namespace="/")
+            for sid in listeners(manager, namespace, team_id, receivers):
+                socketio.emit("presence.changed", presence, to=sid, namespace=namespace)

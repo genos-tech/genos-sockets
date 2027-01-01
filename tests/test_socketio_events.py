@@ -313,14 +313,16 @@ class TestHeartbeatHandler(unittest.TestCase):
         def _dispatch(access_token=None, url=None, queries=None, ttl=None):
             if "presence/teams" in url:
                 return {"error": "500 Server Error"}
-            return [{"teamId": "t1"}]
+            return [{"teamId": "t1", "teamMembers": [{"userId": "u1"}]}]
 
         mock_hb_http.side_effect = _dispatch
 
         client = self._connected()
         self._beat(client)
 
-        self.assertEqual([c.kwargs["to"] for c in mock_send.call_args_list], ["t1"])
+        # To the members of the team in its room: here the sender alone.
+        sent = [c.args[0]["user"]["teamId"] for c in mock_send.call_args_list]
+        self.assertEqual(sent, ["t1"])
         client.disconnect()
 
     @patch("socketio_events.heartbeat_handlers.cached_get")
@@ -600,7 +602,7 @@ class TestHeartbeatAnnouncesTheServersCard(unittest.TestCase):
         def _dispatch(access_token=None, url=None, queries=None, ttl=None):
             if "presence/teams" in url:
                 return {"error": "500 Server Error"}
-            return [{"teamId": "t1"}]
+            return [{"teamId": "t1", "teamMembers": [{"userId": "u1"}]}]
 
         sent = self._sent_users(
             {
@@ -613,8 +615,8 @@ class TestHeartbeatAnnouncesTheServersCard(unittest.TestCase):
             *mocks,
         )
         self.assertEqual(
-            sent,
-            [("t1", {"userId": "u1", "customStatus": "lunch", "isOnline": True, "teamId": "t1"})],
+            [user for _to, user in sent],
+            [{"userId": "u1", "customStatus": "lunch", "isOnline": True, "teamId": "t1"}],
         )
 
     @patch("socketio_events.heartbeat_handlers.drop_cached")
