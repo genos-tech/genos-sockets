@@ -28,6 +28,9 @@ another tick.
     (`user/presence/teams/`), as `userStatus` on `/` and as
     `presence.changed` on `/v3`. Who the sender is and whether they
     appear offline are genos-api's answers; the payload is not read.
+    The sender hears its own `presence.changed` too: it is how the app learns what the
+    others are told of its person.
+
     No ack. No persistence.
 
     Each client treats a person it has not heard from for a while as
@@ -140,5 +143,4 @@ def register_presence_events(socketio, namespace):
                 presence,
                 to=room_for_team(team_id),
                 namespace=namespace,
-                skip_sid=request.sid,
             )
