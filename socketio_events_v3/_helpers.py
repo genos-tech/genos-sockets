@@ -195,13 +195,16 @@ def room_for_team(team_id):
     return f"team:{team_id}"
 
 
-def own_sids(manager, namespace, room, user_ids):
-    """The sockets of `user_ids` that are in `room`."""
+def own_sids(manager, namespace, room, user_ids, user_room=room_for_user):
+    """The sockets of `user_ids` that are in `room`.
+
+    `user_room` names a person's own room: `/` calls it by the id alone.
+    """
     in_room = {sid for sid, _eio in manager.get_participants(namespace, room)}
     return [
         sid
         for user_id in user_ids
-        for sid, _eio in manager.get_participants(namespace, room_for_user(user_id))
+        for sid, _eio in manager.get_participants(namespace, user_room(user_id))
         if sid in in_room
     ]
 

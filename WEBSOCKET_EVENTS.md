@@ -154,8 +154,8 @@ which hangs off the task signal rather than `Activity` for exactly this.
 
 A person reports in with the web's `heartbeat` (on `/`) or the phone app's `presence.ping`
 (on `/v3`, empty payload, about once a minute while the app is in the foreground). Both are told
-to the team rooms genos-api names for that person (`user/presence/teams/`): `userStatus` on `/`,
-`presence.changed` on `/v3`. For a `presence.ping`, whether the person appears offline is read
+in the team rooms genos-api names for that person (`user/presence/teams/`), and in each room only
+to the people it lists there (`receivers`): `userStatus` on `/`, `presence.changed` on `/v3`. For a `presence.ping`, whether the person appears offline is read
 from genos-api each time, and nothing is told while it cannot be read. The app that sent the ping
 hears the `presence.changed` about its own person too.
 
