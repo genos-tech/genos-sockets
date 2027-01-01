@@ -61,7 +61,7 @@ Event taxonomy:
     flag.added              -> {flag: <FlagSerializer>}              (user:{user_id} only)
     flag.removed            -> {messageId}                           (user:{user_id} only)
     typing                  -> {channelId, channelKind, userId}      (channel:{kind}:{id}, !include_self)
-    presence.changed        -> {userId, status, ts}                  (team:{team_id}, !include_self)
+    presence.changed        -> {userId, status, ts}                  (team:{team_id})
     resync.batch            -> {channel_id, envelope}                (sid-only, on reconnect)
     resync.error            -> {channel_id, error}                   (sid-only, per-channel failure)
 

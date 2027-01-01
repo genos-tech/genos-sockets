@@ -117,7 +117,9 @@ class AppPing(unittest.TestCase):
             self.assertEqual(set(told), {"userId", "status", "ts"})
             self.assertEqual((told["userId"], told["status"]), ("u2", "online"))
         self.assertEqual(self.phone_heard(outside), [])
-        self.assertEqual(self.phone_heard(sender), [])
+        # The sender too: its app shows its own person as the others see them.
+        (own,) = self.phone_heard(sender)
+        self.assertEqual((own["userId"], own["status"]), ("u2", "online"))
 
     def test_appearing_offline_is_told_as_offline_to_web_and_phones(self):
         self.me["is_offline_forced"] = True
